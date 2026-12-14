@@ -94,6 +94,23 @@ export function activitySummary(items: readonly Item[], instructions: number, cl
   }
 }
 
+/** Whether a thought in the group's subtree is still streaming. */
+export function streamingThought(
+  node: Extract<SessionNode, { type: "group" }>,
+  message: (messageID: string) => SessionMessageInfo | undefined,
+  closed: boolean,
+) {
+  let streaming = false
+  visitEntries(node.children, (entry) => {
+    if (streaming || entry.type !== "part") return
+    const item = message(entry.ref.messageID)
+    if (item?.type !== "assistant") return
+    const part = resolvePart(item, entry.ref.partID)
+    if (part?.type === "reasoning") streaming = isActive({ message: item, part }, closed)
+  })
+  return streaming
+}
+
 function isActive(item: Item, closed: boolean) {
   if (item.part.type === "reasoning")
     return !closed && item.part.time?.completed === undefined && item.message.time.completed === undefined

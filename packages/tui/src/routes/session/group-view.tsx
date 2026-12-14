@@ -9,9 +9,9 @@ import { Locale } from "../../util/locale"
 import { EntryAnchor, GroupAnchor, visitEntries } from "./anchor-view"
 import { groupID } from "./anchors"
 import { instructionPaths, type PartRef, type SessionEntry, type SessionGroup, type SessionNode } from "./grouping/session"
-import { summarizeActivity } from "./activity-summary"
+import { streamingThought, summarizeActivity } from "./activity-summary"
 import { InlineToolRow, ReasoningBody, reasoningContent, toolDisplay } from "./message-parts"
-import { use } from "./render-context"
+import { CompactTools, use } from "./render-context"
 import { resolvePart } from "./rows"
 import { useRichMedia } from "../../config/flag"
 
@@ -202,11 +202,19 @@ function GroupContent(props: GroupProps) {
 
 /** Low verbosity: one summary for a run of tools, thoughts and instruction loads. */
 function ActivityGroup(props: GroupProps) {
+  const ctx = use()
   const theme = useTheme()
   const disclosure = useDisclosure(props)
   const [hover, setHover] = createSignal(false)
   const entries = createMemo(() => descendants(props.node))
   const summary = createMemo(() => summarizeActivity(props.node, props.message, props.pending, props.completed))
+  // A summary hides the thoughts in it, so it opens like a reasoning group while one streams.
+  const thinking = createMemo(() => streamingThought(props.node, props.message, props.completed))
+  createEffect(() => {
+    if (ctx.thinkingMode() !== "auto" || !thinking()) return
+    const key = disclosure.id()
+    if (key) untrack(() => ctx.openStreamingThought(key))
+  })
   const richMedia = useRichMedia()
   // A collapsed summary shows its tools' media; once expanded, each tool shows its own.
   const tools = createMemo(() =>
@@ -232,7 +240,9 @@ function ActivityGroup(props: GroupProps) {
         </InlineToolRow>
         <Show when={disclosure.expanded()}>
           <box flexDirection="column" gap={1} marginTop={1}>
-            <Children {...props} nodes={props.node.children} mode="normal" />
+            <CompactTools.Provider value={true}>
+              <Children {...props} nodes={props.node.children} mode="normal" />
+            </CompactTools.Provider>
           </box>
         </Show>
         <Show when={richMedia() && !disclosure.expanded() && !props.imagesOutside && tools().length > 0}>
