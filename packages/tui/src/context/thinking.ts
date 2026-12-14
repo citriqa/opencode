@@ -1,8 +1,8 @@
-// "auto" shows reasoning while it streams and collapses each block once it has
+// "fold" shows reasoning while it streams and collapses each block once it has
 // scrolled entirely above the transcript viewport; "hide" starts collapsed.
-export type ThinkingMode = "auto" | "show" | "hide"
+export type ThinkingMode = "show" | "fold" | "hide"
 
-const MODES: readonly ThinkingMode[] = ["auto", "show", "hide"] as const
+const MODES: readonly ThinkingMode[] = ["show", "fold", "hide"] as const
 
 /** Whether reasoning renders as collapsible groups rather than always-open blocks. */
 export function collapsibleThinking(mode: ThinkingMode) {
@@ -25,7 +25,7 @@ export function thoughtPreview(text: string) {
   return text.replaceAll("**", "").replace(/\s+/g, " ").trim()
 }
 
-// Cycle order matches the slash command: auto → show → hide → auto.
+// Cycle order matches the slash command: show → fold → hide → show.
 export function nextThinkingMode(current: ThinkingMode): ThinkingMode {
   const idx = MODES.indexOf(current)
   return MODES[(idx + 1) % MODES.length] ?? "show"
