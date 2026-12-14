@@ -200,7 +200,9 @@ test("a low activity summary that ends the transcript opens like v2 at the botto
       const expanded = lines(setup.captureCharFrame())
       const row = expanded.findIndex((line) => line.includes(`− ${label}`))
       expect(row).toBeLessThan(expand.row)
-      expect(expanded.slice(row + 1).join("\n")).toContain("running step 0 output")
+      // Inside an opened summary a command is one line, until a click opens it.
+      expect(expanded.slice(row + 1).join("\n")).toContain("$ echo running step 0")
+      expect(expanded.slice(row + 1).join("\n")).not.toContain("running step 0 output")
       expect(expanded.join("\n")).not.toContain("Jump to latest")
 
       const collapse = await toggle(setup, label)

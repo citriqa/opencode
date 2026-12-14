@@ -55,6 +55,9 @@ export const context = createContext<{
   media?: () => readonly MediaItem[]
 }>()
 
+/** True inside an opened activity group, where commands and edits show as one line that a click opens. */
+export const CompactTools = createContext(false)
+
 export function use() {
   const ctx = useContext(context)
   if (!ctx) throw new Error("useContext must be used within a Session component")

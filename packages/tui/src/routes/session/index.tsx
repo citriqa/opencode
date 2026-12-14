@@ -10,6 +10,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  useContext,
   type Accessor,
 } from "solid-js"
 import path from "node:path"
@@ -130,7 +131,7 @@ import { SessionLocationMissing } from "./location-missing"
 import { isRecord } from "../../util/record"
 import { parseTodos } from "../../util/todo"
 import { createHistoryPrepend } from "./history"
-import { context, use, type PendingAction } from "./render-context"
+import { CompactTools, context, use, type PendingAction } from "./render-context"
 import {
   INLINE_TOOL_ICON_WIDTH,
   InlineToolRow,
@@ -600,7 +601,8 @@ export function Session(props: {
     if (awayFromBottom()) updateAwayFromBottom()
   }
   /**
-   * "auto" thinking: reasoning collapses once it has scrolled entirely above the viewport. Only mounted groups are
+   * "auto" thinking: reasoning, and the activity summaries that can hold it, collapse once scrolled entirely above the
+   * viewport. Only mounted groups are
    * checked, and the transcript mounts well past the viewport, so a group always collapses before it unmounts. The first
    * row starting on screen keeps its place, so the reader's view does not move as the content above it shrinks.
    */
@@ -616,7 +618,8 @@ export function Session(props: {
       const scrolled = anchors.list().flatMap((anchor) => {
         if (anchor.target.type !== "group" || anchor.node.y + anchor.node.height > top) return []
         const id = anchor.target.groupID
-        return groupIDKind(id) === "reasoning" && groupExpanded(id, "reasoning") ? [id] : []
+        const kind = groupIDKind(id)
+        return (kind === "reasoning" || kind === "activity") && groupExpanded(id, kind) ? [id] : []
       })
       if (scrolled.length === 0) return
       // At the bottom, sticky scrolling already keeps the tail in place.
@@ -2900,7 +2903,8 @@ function ToolPart(props: { part: SessionMessageAssistantTool; messageID: string;
     },
   }
 
-  const content = (
+  // A function, so a compact row mounts the full view only once opened.
+  const content = () => (
     <Switch>
       <Match when={display() === "shell"}>
         <Shell {...toolprops} />
@@ -2949,12 +2953,87 @@ function ToolPart(props: { part: SessionMessageAssistantTool; messageID: string;
       </Match>
     </Switch>
   )
+  const compact = useContext(CompactTools)
   return [
-    content,
+    <Show when={compact && compactDisplays.has(display())} fallback={content()}>
+      <CompactTool {...toolprops} display={display()} full={content} />
+    </Show>,
     <Show when={props.images !== false}>
       <ToolImages tools={[{ messageID: props.messageID, part: props.part }]} />
     </Show>,
   ]
+}
+
+const compactDisplays = new Set(["shell", "edit", "write", "patch"])
+// BlockTool's top padding, which shares the block's background, its first line of text and the two rows after it.
+const COMPACT_TOOL_COLLAPSE_ROWS = 1 + 3
+
+/** A command or edit inside an opened activity group: one line, which a click opens to the full view below it. */
+function CompactTool(props: ToolProps & { display: string; full: () => JSX.Element }) {
+  const ctx = use()
+  const pathFormatter = usePathFormatter()
+  const renderer = useRenderer()
+  const [open, setOpen] = createSignal(false)
+  const toggle = () => setOpen((value) => !value)
+  const running = () => props.part.state.status === "streaming" || props.part.state.status === "running"
+  const label = createMemo(() => {
+    const file = (value: unknown) => pathFormatter.format(stringValue(value))
+    switch (props.display) {
+      case "shell": {
+        const command = stringValue(props.input.command)?.split("\n")[0]
+        return command ? `$ ${command}` : "Preparing command…"
+      }
+      case "edit": {
+        const changed = parseApplyPatchFiles(props.metadata.files)[0]
+        const counts = changed && changeCounts(changed)
+        const path = changed?.relativePath ?? stringValue(props.input.path)
+        if (!path) return "Preparing edit…"
+        return `Edit ${pathFormatter.format(path)}${counts ? ` ${[counts.additions, counts.deletions].filter(Boolean).join(" ")}` : ""}`
+      }
+      case "write":
+        return stringValue(props.input.path) ? `Write ${file(props.input.path)}` : "Preparing write…"
+      default: {
+        const files = parseApplyPatchFiles(props.metadata.files).map((item) => item.relativePath)
+        const targets = files.length
+          ? files
+          : [...(stringValue(props.input.patchText) ?? "").matchAll(/\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g)].map(
+              (match) => match[1].trim(),
+            )
+        return targets.length ? `Patch ${targets.map((target) => pathFormatter.format(target)).join(", ")}` : "Patching…"
+      }
+    }
+  })
+  let block: BoxRenderable | undefined
+  return (
+    <Show
+      when={open()}
+      fallback={
+        <InlineTool
+          icon={props.display === "shell" ? "$" : "←"}
+          spinner={running()}
+          pending={label()}
+          complete={true}
+          part={props.part}
+          onClick={toggle}
+          onErrorClick={toggle}
+        >
+          {Locale.truncateWidth(props.display === "shell" ? label().slice(2) : label(), Math.max(8, ctx.width - 6))}
+        </InlineTool>
+      }
+    >
+      {/* The block's own click, below its top, switches it between normal and verbose; the top collapses it. */}
+      <box
+        ref={block}
+        flexShrink={0}
+        onMouseUp={(event) => {
+          if (renderer.getSelection()?.getSelectedText() || !block) return
+          if (event.y - block.y < COMPACT_TOOL_COLLAPSE_ROWS) toggle()
+        }}
+      >
+        {props.full()}
+      </box>
+    </Show>
+  )
 }
 
 function ToolImages(props: { tools: readonly ToolRef[] }) {
