@@ -93,8 +93,8 @@ export const settings: Setting[] = [
     category: "Session",
     path: ["session", "thinking"],
     description: "Whether model thinking is shown in the chat",
-    default: "auto",
-    values: ["auto", "hide", "show"],
+    default: "fold",
+    values: ["show", "fold", "hide"],
     keywords: ["reasoning", "chain of thought"],
   },
   {

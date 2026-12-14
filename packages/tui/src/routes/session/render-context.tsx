@@ -27,7 +27,7 @@ export const context = createContext<{
   /** An anchor keeps its viewport row through the layout change the toggle causes. */
   setGroupExpanded: (groupID: string, expanded: boolean, anchor?: Renderable | null) => void
   /**
-   * In "auto" thinking mode, opens a streaming reasoning group the reader has not toggled, so it stays open after it
+   * In "fold" thinking mode, opens a streaming reasoning group the reader has not toggled, so it stays open after it
    * completes until it scrolls out of view.
    */
   openStreamingThought: (groupID: string) => void

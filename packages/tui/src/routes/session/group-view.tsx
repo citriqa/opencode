@@ -126,7 +126,7 @@ function GroupContent(props: GroupProps) {
   // Reasoning seen while it streams opens, so the reader can follow it; the session collapses it once it has
   // scrolled out of view.
   createEffect(() => {
-    if (props.node.kind !== "reasoning" || props.completed || ctx.thinkingMode() !== "auto") return
+    if (props.node.kind !== "reasoning" || props.completed || ctx.thinkingMode() !== "fold") return
     const key = id()
     if (key && thoughts().length > 0) untrack(() => ctx.openStreamingThought(key))
   })
@@ -285,7 +285,7 @@ function ActivityGroup(props: GroupProps) {
   // A summary hides the thoughts in it, so it opens like a reasoning group while one streams.
   const thinking = createMemo(() => streamingThought(props.node, props.message, props.completed))
   createEffect(() => {
-    if (ctx.thinkingMode() !== "auto" || !thinking()) return
+    if (ctx.thinkingMode() !== "fold" || !thinking()) return
     const key = disclosure.id()
     if (key) untrack(() => ctx.openStreamingThought(key))
   })
