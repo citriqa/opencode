@@ -10,6 +10,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  children as resolveChildren,
   useContext,
   type Accessor,
 } from "solid-js"
@@ -131,7 +132,7 @@ import { SessionLocationMissing } from "./location-missing"
 import { isRecord } from "../../util/record"
 import { parseTodos } from "../../util/todo"
 import { createHistoryPrepend } from "./history"
-import { CompactToolTop, CompactTools, context, use, type PendingAction } from "./render-context"
+import { CompactToolCollapse, CompactTools, context, use, type PendingAction } from "./render-context"
 import {
   INLINE_TOOL_ICON_WIDTH,
   InlineToolRow,
@@ -2975,14 +2976,12 @@ function ToolPart(props: { part: SessionMessageAssistantTool; messageID: string;
 }
 
 const compactDisplays = new Set(["shell", "edit", "write", "patch"])
-// BlockTool's top padding, which shares the block's background, its first line of text and the two rows after it.
-const COMPACT_TOOL_COLLAPSE_ROWS = 1 + 3
 
 /** A command or edit inside an opened activity group: one line, which a click opens to the full view below it. */
 function CompactTool(props: ToolProps & { display: string; full: () => JSX.Element }) {
   const ctx = use()
+  const theme = useTheme()
   const pathFormatter = usePathFormatter()
-  const renderer = useRenderer()
   const [open, setOpen] = createSignal(false)
   const toggle = () => setOpen((value) => !value)
   const running = () => props.part.state.status === "streaming" || props.part.state.status === "running"
@@ -3013,13 +3012,14 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
       }
     }
   })
-  let block: BoxRenderable | undefined
   return (
     <Show
       when={open()}
       fallback={
         <InlineTool
           icon={props.display === "shell" ? "$" : "←"}
+          // Muted like the thinking around it; the accented icon marks it as a command or edit.
+          iconColor={theme.text.action.primary.base}
           spinner={running()}
           pending={label()}
           complete={true}
@@ -3031,17 +3031,8 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
         </InlineTool>
       }
     >
-      {/* The block's own click, below its top, switches it between normal and verbose; the top collapses it. */}
-      <box
-        ref={block}
-        flexShrink={0}
-        onMouseUp={(event) => {
-          if (renderer.getSelection()?.getSelectedText() || !block) return
-          if (event.y - block.y < COMPACT_TOOL_COLLAPSE_ROWS) toggle()
-        }}
-      >
-        <CompactToolTop.Provider value={() => block?.y}>{props.full()}</CompactToolTop.Provider>
-      </box>
+      {/* A click on a block's head collapses it to the line again; below it, the block's own click applies. */}
+      <CompactToolCollapse.Provider value={toggle}>{props.full()}</CompactToolCollapse.Provider>
     </Show>
   )
 }
@@ -3209,6 +3200,8 @@ function useToolPermission(part: () => SessionMessageAssistantTool | undefined) 
 function InlineTool(props: {
   icon: string
   color?: RGBA
+  /** The icon's color, where not overridden by a permission or failure. */
+  iconColor?: RGBA
   complete: unknown
   pending: string
   spinner?: boolean
@@ -3251,6 +3244,7 @@ function InlineTool(props: {
     <InlineToolRow
       icon={props.icon}
       color={fg()}
+      iconColor={props.color || permission() || failed() ? undefined : props.iconColor}
       errorColor={theme.text.feedback.error.base}
       failed={failed()}
       denied={Boolean(denied())}
@@ -3289,6 +3283,8 @@ function StatusBadge(props: { children: string; raised?: boolean }) {
 }
 
 type BlockToolProps = {
+  /** The head's content when it is neither a title nor a path, such as a command. */
+  head?: JSX.Element
   title?: string
   path?: { label: string; value: string }
   headerColor?: RGBA
@@ -3305,88 +3301,100 @@ function BlockTool(props: BlockToolProps) {
   const background = () => theme.background.raised.base
   const ctx = use()
   const renderer = useRenderer()
-  const compactTop = useContext(CompactToolTop)
+  // Set when the block was opened from a one-line row, which a click on its head returns it to.
+  const collapse = useContext(CompactToolCollapse)
   let block: BoxRenderable | undefined
   const [hover, setHover] = createSignal(false)
+  const [headHover, setHeadHover] = createSignal(false)
   const error = createMemo(() =>
     stripAnsi(props.error ?? (props.part?.state.status === "error" ? props.part.state.error.message : "")),
   )
   const permission = useToolPermission(() => props.part)
+  const headColor = () => (permission() ? theme.text.feedback.warning.base : (props.headerColor ?? theme.text.muted))
+  const head = resolveChildren(() => props.head)
+  const body = resolveChildren(() => props.children)
+  const present = (nodes: unknown[]) => nodes.some((node) => node !== undefined && node !== null && node !== false)
+  const hasHead = () => Boolean(props.path || props.title) || present(head.toArray())
+  const hasBody = () => present(body.toArray()) || Boolean(error())
+  // The head and the body split the block's rows as its padding and gap did, so an uncollapsible block looks the same.
   return (
     <box
       ref={block}
       border={["left"]}
       flexShrink={0}
-      paddingTop={1}
-      paddingBottom={1}
-      paddingLeft={2}
-      paddingRight={2}
-      gap={1}
       backgroundColor={hover() ? theme.decrease(background()) : background()}
       customBorderChars={SplitBorder.customBorderChars}
       borderColor={theme.background.base}
       onMouseOver={() => props.onClick && setHover(true)}
       onMouseOut={() => setHover(false)}
-      onMouseUp={(event) => {
+      onMouseUp={() => {
         if (renderer.getSelection()?.getSelectedText() || !props.onClick) return
-        // An opened compact tool's top collapses it to one line, which its wrapper handles.
-        const top = compactTop?.()
-        if (top !== undefined && event.y - top < COMPACT_TOOL_COLLAPSE_ROWS) return
         if (block) ctx.keepTopInView(block)
         props.onClick()
       }}
     >
-      <Show
-        when={props.path}
-        fallback={
-          <Show when={props.title}>
-            {(title) => (
-              <Show
-                when={props.spinner}
-                fallback={
-                  <text
-                    fg={permission() ? theme.text.feedback.warning.base : (props.headerColor ?? theme.text.muted)}
-                  >
-                    {title()}
-                  </text>
-                }
-              >
-                <Spinner color={permission() ? theme.text.feedback.warning.base : theme.text.muted}>
-                  {title().replace(/^# /, "")}
-                </Spinner>
+      <Show when={hasHead()}>
+        <box
+          paddingTop={1}
+          paddingBottom={1}
+          paddingLeft={2}
+          paddingRight={2}
+          backgroundColor={
+            collapse ? (headHover() ? theme.increase(background(), 2) : theme.increase(background())) : undefined
+          }
+          onMouseOver={() => collapse && setHeadHover(true)}
+          onMouseOut={() => setHeadHover(false)}
+          onMouseUp={(event) => {
+            if (!collapse || renderer.getSelection()?.getSelectedText()) return
+            event.stopPropagation()
+            collapse()
+          }}
+        >
+          <Show
+            when={props.path}
+            fallback={
+              <Show when={props.title} fallback={head()}>
+                {(title) => (
+                  <Show when={props.spinner} fallback={<text fg={headColor()}>{title()}</text>}>
+                    <Spinner color={permission() ? theme.text.feedback.warning.base : theme.text.muted}>
+                      {title().replace(/^# /, "")}
+                    </Spinner>
+                  </Show>
+                )}
               </Show>
+            }
+          >
+            {(path) => (
+              <box flexDirection="row" gap={1} minWidth={0}>
+                <Show
+                  when={props.spinner}
+                  fallback={
+                    <text flexShrink={0} fg={headColor()}>
+                      {path().label}
+                    </text>
+                  }
+                >
+                  <Spinner color={permission() ? theme.text.feedback.warning.base : theme.text.muted}>
+                    {path().label.replace(/^# /, "")}
+                  </Spinner>
+                </Show>
+                <FilePath
+                  value={path().value}
+                  maxWidth={Math.max(2, ctx.width - 6 - stringWidth(path().label) - (props.spinner ? 2 : 0))}
+                  fg={headColor()}
+                />
+              </box>
             )}
           </Show>
-        }
-      >
-        {(path) => (
-          <box flexDirection="row" gap={1} minWidth={0}>
-            <Show
-              when={props.spinner}
-              fallback={
-                <text
-                  flexShrink={0}
-                  fg={permission() ? theme.text.feedback.warning.base : (props.headerColor ?? theme.text.muted)}
-                >
-                  {path().label}
-                </text>
-              }
-            >
-              <Spinner color={permission() ? theme.text.feedback.warning.base : theme.text.muted}>
-                {path().label.replace(/^# /, "")}
-              </Spinner>
-            </Show>
-            <FilePath
-              value={path().value}
-              maxWidth={Math.max(2, ctx.width - 6 - stringWidth(path().label) - (props.spinner ? 2 : 0))}
-              fg={permission() ? theme.text.feedback.warning.base : (props.headerColor ?? theme.text.muted)}
-            />
-          </box>
-        )}
+        </box>
       </Show>
-      {props.children}
-      <Show when={error()}>
-        <text fg={props.errorColor ?? theme.text.feedback.error.base}>{error()}</text>
+      <Show when={hasBody()}>
+        <box paddingTop={hasHead() ? 0 : 1} paddingBottom={1} paddingLeft={2} paddingRight={2} gap={1}>
+          {body()}
+          <Show when={error()}>
+            <text fg={props.errorColor ?? theme.text.feedback.error.base}>{error()}</text>
+          </Show>
+        </box>
       </Show>
     </box>
   )
@@ -3531,8 +3539,11 @@ function ShellDisplay(props: {
   }
 
   return (
-    <BlockTool part={props.part} error={props.error} onClick={expandable() ? toggle : undefined}>
-      <box gap={1}>
+    <BlockTool
+      part={props.part}
+      error={props.error}
+      onClick={expandable() ? toggle : undefined}
+      head={
         <Show
           when={props.command}
           fallback={
@@ -3568,14 +3579,15 @@ function ShellDisplay(props: {
               </text>
             </box>
           </Show>
-          <Show when={limitedOutput()}>
-            <text fg={theme.text.muted}>{limitedOutput()}</text>
-          </Show>
         </Show>
-        <Show when={props.background}>
-          <StatusBadge raised>Background</StatusBadge>
-        </Show>
-      </box>
+      }
+    >
+      <Show when={props.command && limitedOutput()}>
+        <text fg={theme.text.muted}>{limitedOutput()}</text>
+      </Show>
+      <Show when={props.background}>
+        <StatusBadge raised>Background</StatusBadge>
+      </Show>
     </BlockTool>
   )
 }
