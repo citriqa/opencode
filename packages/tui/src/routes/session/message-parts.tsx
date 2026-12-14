@@ -12,7 +12,7 @@ import { useTranscriptMedia } from "../../config/flag"
 import { Spinner } from "../../component/spinner"
 import { useMedia } from "../../context/media"
 import { createSyntaxStyleMemo, useTheme, useThemes } from "../../context/theme"
-import { reasoningSummary } from "../../context/thinking"
+import { collapsibleThinking, reasoningSummary } from "../../context/thinking"
 import { usePlugin } from "../../plugin/context"
 import { SplitBorder } from "../../ui/border"
 import { Locale } from "../../util/locale"
@@ -63,7 +63,7 @@ export function ReasoningPart(props: {
   const isDone = createMemo(
     () => props.part.time?.completed !== undefined || props.message.time.completed !== undefined,
   )
-  const inMinimal = createMemo(() => ctx.thinkingMode() === "hide")
+  const inMinimal = createMemo(() => collapsibleThinking(ctx.thinkingMode()))
   const duration = createMemo(() => {
     const end = props.part.time?.completed ?? props.message.time.completed
     const start = props.part.time?.created ?? props.message.time.created

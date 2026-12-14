@@ -97,7 +97,7 @@ import { serverFileExists } from "../../component/media/file"
 import { viewerMedia } from "../../component/media/model"
 import { useMediaSources } from "../../component/media/source"
 import { useClipboard } from "../../context/clipboard"
-import { nextThinkingMode, type ThinkingMode } from "../../context/thinking"
+import { collapsibleThinking, nextThinkingMode, type ThinkingMode } from "../../context/thinking"
 import { getScrollAcceleration } from "../../util/scroll"
 import { collapseShellOutput, collapseToolOutput } from "../../util/collapse-tool-output"
 import { Keymap, type KeymapCommand } from "../../context/keymap"
@@ -143,7 +143,7 @@ import { defaultVerbosity, type GroupKind, type SessionEntry } from "./grouping/
 import { SessionGroupView, type ToolRef } from "./group-view"
 import { createSessionGallery, galleryMessages, inPart } from "./gallery"
 import { useEntryAnchor } from "./anchor-view"
-import { containsAnchor, createTimelineAnchors, groupID } from "./anchors"
+import { containsAnchor, createTimelineAnchors, groupID, groupIDKind } from "./anchors"
 import { rowsAfter, rowsBefore, rowWeight } from "./mount-budget"
 import { findMatches, findParts, findPattern, sameFindMatch, type FindMatch } from "./find"
 import { FindBar, FindText, useFindHighlight } from "./find-view"
@@ -281,7 +281,7 @@ export function Session(props: {
   renderer.on("resize", windowTranscript)
   onCleanup(() => renderer.off("resize", windowTranscript))
   const dimensions = useTerminalDimensions()
-  const thinkingMode = createMemo<ThinkingMode>(() => config.session?.thinking ?? "hide")
+  const thinkingMode = createMemo<ThinkingMode>(() => config.session?.thinking ?? "auto")
   const showScrollbar = createMemo(() => config.session?.scrollbar ?? false)
   const markdownMode = createMemo(() => config.session?.markdown ?? "rendered")
   const diffWrapMode = createMemo(() => config.diffs?.wrap ?? "word")
@@ -292,7 +292,7 @@ export function Session(props: {
     sessionTabs.groupExpanded(sessionID, groupID) ??
     (verbosity() === "high" && (kind === "exploration" || kind === "instructions"))
   const groupedKind = (kind: GroupKind) =>
-    kind === "reasoning" ? thinkingMode() === "hide" : kind === "exploration" ? groupExploration() : true
+    kind === "reasoning" ? collapsibleThinking(thinkingMode()) : kind === "exploration" ? groupExploration() : true
 
   Keymap.createLayer(() => ({
     priority: 10,
@@ -598,6 +598,35 @@ export function Session(props: {
   // clears "Jump to latest".
   function contentResized() {
     if (awayFromBottom()) updateAwayFromBottom()
+  }
+  /**
+   * "auto" thinking: reasoning collapses once it has scrolled entirely above the viewport. Only mounted groups are
+   * checked, and the transcript mounts well past the viewport, so a group always collapses before it unmounts. The first
+   * row starting on screen keeps its place, so the reader's view does not move as the content above it shrinks.
+   */
+  let collapsingThoughts = false
+  function collapseScrolledThoughts() {
+    if (collapsingThoughts || thinkingMode() !== "auto") return
+    collapsingThoughts = true
+    // Scroll and resize events arrive mid-frame; collapse once the frame's handlers have run.
+    queueMicrotask(() => {
+      collapsingThoughts = false
+      if (!scroll || scroll.isDestroyed || thinkingMode() !== "auto") return
+      const top = scroll.viewport.y
+      const scrolled = anchors.list().flatMap((anchor) => {
+        if (anchor.target.type !== "group" || anchor.node.y + anchor.node.height > top) return []
+        const id = anchor.target.groupID
+        return groupIDKind(id) === "reasoning" && groupExpanded(id, "reasoning") ? [id] : []
+      })
+      if (scrolled.length === 0) return
+      // At the bottom, sticky scrolling already keeps the tail in place.
+      if (!(scroll.stickyScroll && scroll.scrollTop >= scroll.scrollHeight - scroll.viewport.height)) {
+        const below = scroll.getChildren().find((node) => node.height > 0 && node.y >= top)
+        if (below) afterLayout(scroll.anchor(below))
+      }
+      batch(() => scrolled.forEach((id) => sessionTabs.setGroupExpanded(sessionID, id, false)))
+      afterLayout(saveScrollAnchor)
+    })
   }
   function updateAwayFromBottom() {
     const preserveWindow = revealingOlderRows || revealingNewerRows || !!ensureAllRowsPending || !!firstJump()
@@ -1356,6 +1385,7 @@ export function Session(props: {
       title: (() => {
         const next = nextThinkingMode(thinkingMode())
         if (next === "hide") return "Collapse thinking"
+        if (next === "auto") return "Collapse thinking once scrolled away"
         return "Expand thinking"
       })(),
       id: "session.toggle.thinking",
@@ -1698,6 +1728,9 @@ export function Session(props: {
           sessionTabs.setGroupExpanded(sessionID, id, expanded)
           afterLayout(saveScrollAnchor)
         },
+        openStreamingThought: (id) => {
+          if (sessionTabs.groupExpanded(sessionID, id) === undefined) sessionTabs.setGroupExpanded(sessionID, id, true)
+        },
         get width() {
           return contentWidth()
         },
@@ -1756,6 +1789,8 @@ export function Session(props: {
                   props.scrollRef?.(r)
                   scroll.verticalScrollBar.on("change", updateAwayFromBottom)
                   scroll.content.on("resize", contentResized)
+                  scroll.verticalScrollBar.on("change", collapseScrolledThoughts)
+                  scroll.content.on("resize", collapseScrolledThoughts)
                 }}
                 viewportOptions={{
                   paddingRight: showScrollbar() ? 1 : 0,

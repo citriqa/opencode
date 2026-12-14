@@ -1,5 +1,5 @@
 import type { Renderable } from "@opentui/core"
-import type { PartRef, SessionEntry, SessionNode } from "./grouping/session"
+import type { GroupKind as SessionGroupKind, PartRef, SessionEntry, SessionNode } from "./grouping/session"
 
 export type AnchorTarget = { type: "part"; ref: PartRef } | { type: "group"; groupID: string }
 
@@ -25,6 +25,12 @@ export function entryRef(entry: SessionEntry): PartRef | undefined {
 export function groupID(node: Extract<SessionNode, { type: "group" }>, level: number) {
   const ref = firstRef(node.children)
   return ref && JSON.stringify([ref.messageID, ref.partID, node.kind, level])
+}
+
+/** The group kind encoded in an ID from `groupID`. */
+export function groupIDKind(id: string): SessionGroupKind | undefined {
+  const parsed: unknown = JSON.parse(id)
+  return Array.isArray(parsed) ? parsed[2] : undefined
 }
 
 function firstRef(nodes: readonly SessionNode[]): PartRef | undefined {

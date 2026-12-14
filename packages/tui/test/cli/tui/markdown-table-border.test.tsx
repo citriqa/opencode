@@ -33,6 +33,7 @@ test("markdown table grid lines use the theme border color", async () => {
                 anchors: createTimelineAnchors(),
                 groupExpanded: () => false,
                 setGroupExpanded: () => {},
+                openStreamingThought: () => {},
                 thinkingMode: () => "show",
                 markdownMode: () => "rendered",
                 groupExploration: () => true,
