@@ -60,8 +60,8 @@ export const context = createContext<{
 /** True inside an opened activity group, where commands and edits show as one line that a click opens. */
 export const CompactTools = createContext(false)
 
-/** The screen row of an opened compact tool's top, whose first rows a click collapses back to one line. */
-export const CompactToolTop = createContext<() => number | undefined>()
+/** Collapses an opened compact tool back to one line; a click on its block's head calls it. */
+export const CompactToolCollapse = createContext<() => void>()
 
 export function use() {
   const ctx = useContext(context)

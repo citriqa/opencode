@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
-import { RGBA, type Renderable } from "@opentui/core"
+import type { Renderable } from "@opentui/core"
 import { useRenderer, type JSX } from "@opentui/solid"
 import type { SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client"
 import { useTheme } from "../../context/theme"
@@ -166,18 +166,9 @@ function GroupContent(props: GroupProps) {
               fallback={
                 <InlineToolRow
                   icon="+"
-                  color={
-                    !props.completed
-                      ? theme.text.base
-                      : hover()
-                        ? theme.text.feedback.warning.base
-                        : RGBA.fromValues(
-                            theme.text.feedback.warning.base.r,
-                            theme.text.feedback.warning.base.g,
-                            theme.text.feedback.warning.base.b,
-                            0.6,
-                          )
-                  }
+                  // Muted like the open thinking; the icon's warning color marks it as a thought.
+                  color={hover() ? theme.text.base : theme.text.muted}
+                  iconColor={theme.text.feedback.warning.base}
                   complete={props.completed}
                   pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
                   spinner={!props.completed}
