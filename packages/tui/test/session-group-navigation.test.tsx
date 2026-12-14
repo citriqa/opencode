@@ -144,8 +144,7 @@ test.each([
       await waitForHighlightedFrame(setup, (frame) => {
         const viewport = find(setup.renderer.root)
         return (
-          !!viewport &&
-          frame.split("\n").findIndex((line) => isSummary(line)) - viewport.viewport.y === summaryOffset
+          !!viewport && frame.split("\n").findIndex((line) => isSummary(line)) - viewport.viewport.y === summaryOffset
         )
       })
       await setup.waitForVisualIdle({ quietFrames: 3 })

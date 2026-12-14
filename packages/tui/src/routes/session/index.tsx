@@ -27,7 +27,15 @@ import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
 import { Spinner, SPINNER_FRAMES } from "../../component/spinner"
 import { PatchDiff } from "../../component/patch-diff"
 import { useTheme, useThemes } from "../../context/theme"
-import { BoxRenderable, ScrollBoxRenderable, addDefaultParsers, TextAttributes, RGBA, MouseEvent } from "@opentui/core"
+import {
+  BoxRenderable,
+  ScrollBoxRenderable,
+  addDefaultParsers,
+  TextAttributes,
+  RGBA,
+  MouseEvent,
+  type Renderable,
+} from "@opentui/core"
 import { Prompt, type PromptRef } from "../../component/prompt"
 import {
   mediaHashFromUri,
@@ -145,7 +153,7 @@ import { defaultVerbosity, type GroupKind, type SessionEntry } from "./grouping/
 import { SessionGroupView, type ToolRef } from "./group-view"
 import { createSessionGallery, galleryMessages, inPart } from "./gallery"
 import { useEntryAnchor } from "./anchor-view"
-import { containsAnchor, createTimelineAnchors, groupID, groupIDKind } from "./anchors"
+import { containsAnchor, createTimelineAnchors, groupIDKind } from "./anchors"
 import { rowsAfter, rowsBefore, rowWeight } from "./mount-budget"
 import { findMatches, findParts, findPattern, sameFindMatch, type FindMatch } from "./find"
 import { FindBar, FindText, useFindHighlight } from "./find-view"
@@ -229,7 +237,9 @@ export function Session(props: {
     )
   })
   const promptedPermissions = createMemo(() =>
-    local.permission.mode === "autoaccept" ? permissions().filter((request) => request.metadata?.required === true) : permissions(),
+    local.permission.mode === "autoaccept"
+      ? permissions().filter((request) => request.metadata?.required === true)
+      : permissions(),
   )
   // The shown request stays until it is answered, so a newer one can't take its place under the cursor.
   const promptedPermission = createMemo((previous?: PermissionRequest) => {
@@ -632,6 +642,19 @@ export function Session(props: {
       afterLayout(saveScrollAnchor)
     })
   }
+  /**
+   * Content opening or collapsing keeps its top in view. A reader following the bottom keeps following it, as far as
+   * the top stays on screen; a reader further up keeps the top on its row; a top already off screen, as when a long
+   * block collapses from a click far down, scrolls to the top edge.
+   */
+  function keepTopInView(node: Renderable) {
+    if (!scroll || scroll.isDestroyed) return
+    const reveal = () => {
+      if (!node.isDestroyed && node.y < scroll.viewport.y) scroll.scrollChildIntoView(node, { align: "start" })
+    }
+    if (node.y < scroll.viewport.y || !isAwayFromBottom()) afterLayout(reveal)
+    else afterLayout(scroll.anchor(node))
+  }
   function updateAwayFromBottom() {
     const preserveWindow = revealingOlderRows || revealingNewerRows || !!ensureAllRowsPending || !!firstJump()
     if (isAwayFromBottom()) setHiddenRows((current) => current ?? hidden())
@@ -1024,7 +1047,12 @@ export function Session(props: {
       },
     )
   })
-  const findIndex = createMemo(() => Math.max(0, findList().findIndex((match) => sameFindMatch(match, findSelected()))))
+  const findIndex = createMemo(() =>
+    Math.max(
+      0,
+      findList().findIndex((match) => sameFindMatch(match, findSelected())),
+    ),
+  )
   const findCurrent = () => findList()[findIndex()]
   // The match a reveal is waiting for, and where a part last rendered the current match.
   let findSeek: FindMatch | undefined
@@ -1504,7 +1532,9 @@ export function Session(props: {
       },
       run: () => {
         const lastAssistantMessage = messagesBeforeRevert().findLast(
-          (msg) => msg.type === "assistant" || (msg.type === "compaction" && msg.status === "completed" && msg.summary.trim() !== ""),
+          (msg) =>
+            msg.type === "assistant" ||
+            (msg.type === "compaction" && msg.status === "completed" && msg.summary.trim() !== ""),
         )
         if (!lastAssistantMessage) {
           toast.show({ message: "No assistant messages found", variant: "error" })
@@ -1724,24 +1754,11 @@ export function Session(props: {
         anchors,
         groupExpanded,
         setGroupExpanded: (id, expanded, anchor) => {
-          // A group that ends the transcript would open off screen while the reader follows the bottom.
-          const last = rows.findLast((row) => row.type !== "assistant-footer" && row.type !== "turn-usage")
-          const ending = last?.type === "group" && groupID(last, 0) === id
-          // Keeps the toggled disclosure's header on its viewport row through the next layout.
-          if (anchor && !(ending && !isAwayFromBottom())) {
-            // A collapse clicked below a top that has scrolled off screen brings the collapsed line into view.
-            if (!expanded && anchor.y < scroll.viewport.y)
-              afterLayout(() => scroll.scrollChildIntoView(anchor, { align: "start" }))
-            else afterLayout(scroll.anchor(anchor))
-          }
+          if (anchor) keepTopInView(anchor)
           sessionTabs.setGroupExpanded(sessionID, id, expanded)
           afterLayout(saveScrollAnchor)
         },
-        keepTopInView: (node) => {
-          if (!scroll || scroll.isDestroyed) return
-          if (node.y < scroll.viewport.y) afterLayout(() => scroll.scrollChildIntoView(node, { align: "start" }))
-          else afterLayout(scroll.anchor(node))
-        },
+        keepTopInView,
         openStreamingThought: (id) => {
           if (sessionTabs.groupExpanded(sessionID, id) === undefined) sessionTabs.setGroupExpanded(sessionID, id, true)
         },
@@ -1863,9 +1880,7 @@ export function Session(props: {
                   onMouseOut={() => setLatestHovered(false)}
                   onMouseUp={toBottom}
                 >
-                  <text
-                    fg={latestHovered() ? theme.text.action.secondary.hovered : theme.text.action.secondary.base}
-                  >
+                  <text fg={latestHovered() ? theme.text.action.secondary.hovered : theme.text.action.secondary.base}>
                     Jump to latest ↓
                   </text>
                 </box>
@@ -1911,12 +1926,7 @@ export function Session(props: {
                     }}
                   </Show>
                 </Match>
-                <Match
-                  when={
-                    session() &&
-                    currentLocation.error?.location.directory === session()!.location.directory
-                  }
-                >
+                <Match when={session() && currentLocation.error?.location.directory === session()!.location.directory}>
                   <SessionLocationMissing
                     directory={session()!.location.directory}
                     projectID={session()!.projectID}
@@ -2983,7 +2993,12 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
   const theme = useTheme()
   const pathFormatter = usePathFormatter()
   const [open, setOpen] = createSignal(false)
-  const toggle = () => setOpen((value) => !value)
+  // The wrapper outlives the switch between the line and the block, so it carries their shared top.
+  let wrapper: BoxRenderable | undefined
+  const toggle = () => {
+    if (wrapper) ctx.keepTopInView(wrapper)
+    setOpen((value) => !value)
+  }
   const running = () => props.part.state.status === "streaming" || props.part.state.status === "running"
   const label = createMemo(() => {
     const file = (value: unknown) => pathFormatter.format(stringValue(value))
@@ -3005,35 +3020,39 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
         const files = parseApplyPatchFiles(props.metadata.files).map((item) => item.relativePath)
         const targets = files.length
           ? files
-          : [...(stringValue(props.input.patchText) ?? "").matchAll(/\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g)].map(
-              (match) => match[1].trim(),
-            )
-        return targets.length ? `Patch ${targets.map((target) => pathFormatter.format(target)).join(", ")}` : "Patching…"
+          : [
+              ...(stringValue(props.input.patchText) ?? "").matchAll(/\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g),
+            ].map((match) => match[1].trim())
+        return targets.length
+          ? `Patch ${targets.map((target) => pathFormatter.format(target)).join(", ")}`
+          : "Patching…"
       }
     }
   })
   return (
-    <Show
-      when={open()}
-      fallback={
-        <InlineTool
-          icon={props.display === "shell" ? "$" : "←"}
-          // Muted like the thinking around it; the accented icon marks it as a command or edit.
-          iconColor={theme.text.action.primary.base}
-          spinner={running()}
-          pending={label()}
-          complete={true}
-          part={props.part}
-          onClick={toggle}
-          onErrorClick={toggle}
-        >
-          {Locale.truncateWidth(props.display === "shell" ? label().slice(2) : label(), Math.max(8, ctx.width - 6))}
-        </InlineTool>
-      }
-    >
-      {/* A click on a block's head collapses it to the line again; below it, the block's own click applies. */}
-      <CompactToolCollapse.Provider value={toggle}>{props.full()}</CompactToolCollapse.Provider>
-    </Show>
+    <box ref={wrapper} flexShrink={0}>
+      <Show
+        when={open()}
+        fallback={
+          <InlineTool
+            icon={props.display === "shell" ? "$" : "←"}
+            // Muted like the thinking around it; the accented icon marks it as a command or edit.
+            iconColor={theme.text.action.primary.base}
+            spinner={running()}
+            pending={label()}
+            complete={true}
+            part={props.part}
+            onClick={toggle}
+            onErrorClick={toggle}
+          >
+            {Locale.truncateWidth(props.display === "shell" ? label().slice(2) : label(), Math.max(8, ctx.width - 6))}
+          </InlineTool>
+        }
+      >
+        {/* A click on a block's head collapses it to the line again; below it, the block's own click applies. */}
+        <CompactToolCollapse.Provider value={toggle}>{props.full()}</CompactToolCollapse.Provider>
+      </Show>
+    </box>
   )
 }
 
@@ -3557,11 +3576,7 @@ function ShellDisplay(props: {
           <Show
             when={isRunning()}
             fallback={
-              <text
-                fg={theme.text.base}
-                wrapMode={expanded() ? "word" : "char"}
-                maxHeight={expanded() ? undefined : 2}
-              >
+              <text fg={theme.text.base} wrapMode={expanded() ? "word" : "char"} maxHeight={expanded() ? undefined : 2}>
                 {limitedInput()}
               </text>
             }
@@ -3663,15 +3678,15 @@ function Read(props: ToolProps) {
         Read {pathFormatter.format(stringValue(props.input.path))}
         <Show when={props.input.offset !== undefined || props.input.limit !== undefined}>
           :{finiteNumber(props.input.offset) || 1}-
-          {props.input.limit ? (finiteNumber(props.input.offset) || 1) + (finiteNumber(props.input.limit) || 0) - 1 : ""}
+          {props.input.limit
+            ? (finiteNumber(props.input.offset) || 1) + (finiteNumber(props.input.limit) || 0) - 1
+            : ""}
         </Show>
       </InlineTool>
       <For each={loaded()}>
         {(filepath) => (
           <box paddingLeft={3}>
-            <text fg={theme.text.muted}>
-              ↳ Loaded {pathFormatter.format(filepath)}
-            </text>
+            <text fg={theme.text.muted}>↳ Loaded {pathFormatter.format(filepath)}</text>
           </box>
         )}
       </For>
