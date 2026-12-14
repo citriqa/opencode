@@ -31,6 +31,8 @@ export const context = createContext<{
    * completes until it scrolls out of view.
    */
   openStreamingThought: (groupID: string) => void
+  /** A block switching to or from its verbose form keeps its top in view: in place, or scrolled to the top edge. */
+  keepTopInView: (node: Renderable) => void
   thinkingMode: () => ThinkingMode
   markdownMode: () => "source" | "rendered"
   groupExploration: () => boolean
@@ -57,6 +59,9 @@ export const context = createContext<{
 
 /** True inside an opened activity group, where commands and edits show as one line that a click opens. */
 export const CompactTools = createContext(false)
+
+/** The screen row of an opened compact tool's top, whose first rows a click collapses back to one line. */
+export const CompactToolTop = createContext<() => number | undefined>()
 
 export function use() {
   const ctx = useContext(context)

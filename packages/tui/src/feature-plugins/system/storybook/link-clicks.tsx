@@ -87,6 +87,7 @@ function LinkClicksStory(props: { context: Plugin.Context }) {
           groupExpanded: () => true,
           setGroupExpanded: () => {},
           openStreamingThought: () => {},
+          keepTopInView: () => {},
           thinkingMode: () => "show",
           markdownMode,
           groupExploration: () => false,

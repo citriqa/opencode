@@ -3,14 +3,14 @@ import { RGBA, type Renderable } from "@opentui/core"
 import { useRenderer, type JSX } from "@opentui/solid"
 import type { SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client"
 import { useTheme } from "../../context/theme"
-import { collapsibleThinking, reasoningSummary } from "../../context/thinking"
+import { collapsibleThinking, reasoningSummary, thoughtPreview } from "../../context/thinking"
 import { SplitBorder } from "../../ui/border"
 import { Locale } from "../../util/locale"
 import { EntryAnchor, GroupAnchor, visitEntries } from "./anchor-view"
 import { groupID } from "./anchors"
 import { instructionPaths, type PartRef, type SessionEntry, type SessionGroup, type SessionNode } from "./grouping/session"
 import { streamingThought, summarizeActivity } from "./activity-summary"
-import { InlineToolRow, ReasoningBody, reasoningContent, toolDisplay } from "./message-parts"
+import { INLINE_TOOL_ICON_WIDTH, InlineToolRow, ReasoningBody, reasoningContent, toolDisplay } from "./message-parts"
 import { CompactTools, use } from "./render-context"
 import { resolvePart } from "./rows"
 import { useRichMedia } from "../../config/flag"
@@ -94,15 +94,11 @@ function GroupContent(props: GroupProps) {
     if (item.part.time?.completed !== undefined || item.message.time.completed !== undefined) return null
     return previous
   }, null)
-  const duration = createMemo(() =>
-    thoughts().reduce((total, item) => {
-      const start = item.part.time?.created
-      const end = item.part.time?.completed
-      return total + (start === undefined || end === undefined ? 0 : Math.max(0, end - start))
-    }, 0),
-  )
+  // A single read or search is a line of its own, so a summary of it would only add a click.
   const grouped = () =>
-    props.node.kind === "reasoning" ? collapsibleThinking(ctx.thinkingMode()) : ctx.groupExploration()
+    props.node.kind === "reasoning"
+      ? collapsibleThinking(ctx.thinkingMode())
+      : ctx.groupExploration() && entries().length > 1
   // Reasoning seen while it streams opens, so the reader can follow it; the session collapses it once it has
   // scrolled out of view.
   createEffect(() => {
@@ -163,34 +159,43 @@ function GroupContent(props: GroupProps) {
       >
         <Show when={thoughts().length > 0}>
           <Show when={grouped()} fallback={children("normal")}>
-            <InlineToolRow
-              icon={expanded() ? "-" : "+"}
-              color={
-                !props.completed
-                  ? theme.text.base
-                  : hover() || expanded()
-                    ? theme.text.feedback.warning.base
-                    : RGBA.fromValues(
-                        theme.text.feedback.warning.base.r,
-                        theme.text.feedback.warning.base.g,
-                        theme.text.feedback.warning.base.b,
-                        0.6,
-                      )
+            {/* Open, a group is its thinking alone, and a click on it collapses it to one line. The anchor is the
+                group's own box, which outlives the open body. */}
+            <Show
+              when={expanded()}
+              fallback={
+                <InlineToolRow
+                  icon="+"
+                  color={
+                    !props.completed
+                      ? theme.text.base
+                      : hover()
+                        ? theme.text.feedback.warning.base
+                        : RGBA.fromValues(
+                            theme.text.feedback.warning.base.r,
+                            theme.text.feedback.warning.base.g,
+                            theme.text.feedback.warning.base.b,
+                            0.6,
+                          )
+                  }
+                  complete={props.completed}
+                  pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
+                  spinner={!props.completed}
+                  onMouseOver={() => setHover(true)}
+                  onMouseOut={() => setHover(false)}
+                  onMouseUp={toggle}
+                >
+                  {/* Collapsed, the thinking itself, up to the line's end. */}
+                  {Locale.truncateWidth(
+                    thoughtPreview(thoughts().map((item) => reasoningContent(item.part)).join(" ")),
+                    Math.max(8, ctx.width - 3 - INLINE_TOOL_ICON_WIDTH),
+                  )}
+                </InlineToolRow>
               }
-              complete={props.completed}
-              pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
-              spinner={!props.completed}
-              onMouseOver={() => setHover(true)}
-              onMouseOut={() => setHover(false)}
-              onMouseUp={toggle}
             >
-              {props.completed ? "Thought" : latest() ? `Thinking: ${latest()}` : "Thinking"}
-              <Show when={props.completed && !expanded() && latest()}>: {latest()}</Show>
-              <Show when={props.completed && thoughts().length > 1}> · {thoughts().length} steps</Show>
-              <Show when={props.completed && duration()}> · {Locale.duration(duration())}</Show>
-            </InlineToolRow>
-            <Show when={expanded()}>
-              <box paddingLeft={3}>{children("thought")}</box>
+              <box paddingLeft={3} onMouseUp={(event) => disclosure.toggle(event.currentTarget?.parent)}>
+                {children("thought")}
+              </box>
             </Show>
           </Show>
         </Show>
@@ -390,7 +395,7 @@ function Children(props: GroupProps & { nodes: readonly SessionNode[]; mode: "no
                       </EntryAnchor>
                     }
                   >
-                    <ThoughtEntry entry={node().entry} message={props.message} />
+                    <ThoughtEntry entry={node().entry} message={props.message} first={index() === 0} />
                   </Show>
                 </Show>
               )}
@@ -402,7 +407,7 @@ function Children(props: GroupProps & { nodes: readonly SessionNode[]; mode: "no
   )
 }
 
-function ThoughtEntry(props: { entry: SessionEntry; message: Renderers["message"] }) {
+function ThoughtEntry(props: { entry: SessionEntry; message: Renderers["message"]; first: boolean }) {
   const theme = useTheme()
   const message = createMemo(() => {
     if (props.entry.type !== "part") return
@@ -422,7 +427,8 @@ function ThoughtEntry(props: { entry: SessionEntry; message: Renderers["message"
   const streaming = () => part()?.time?.completed === undefined && message()?.time.completed === undefined
   return (
     <Show when={content()}>
-      <EntryAnchor entry={props.entry} marginTop={1}>
+      {/* Steps are spaced apart; an open group has no header above its first. */}
+      <EntryAnchor entry={props.entry} marginTop={props.first ? 0 : 1}>
         <box
           border={["left"]}
           customBorderChars={SplitBorder.customBorderChars}

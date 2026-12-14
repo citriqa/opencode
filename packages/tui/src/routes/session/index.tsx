@@ -131,7 +131,7 @@ import { SessionLocationMissing } from "./location-missing"
 import { isRecord } from "../../util/record"
 import { parseTodos } from "../../util/todo"
 import { createHistoryPrepend } from "./history"
-import { CompactTools, context, use, type PendingAction } from "./render-context"
+import { CompactToolTop, CompactTools, context, use, type PendingAction } from "./render-context"
 import {
   INLINE_TOOL_ICON_WIDTH,
   InlineToolRow,
@@ -1727,9 +1727,19 @@ export function Session(props: {
           const last = rows.findLast((row) => row.type !== "assistant-footer" && row.type !== "turn-usage")
           const ending = last?.type === "group" && groupID(last, 0) === id
           // Keeps the toggled disclosure's header on its viewport row through the next layout.
-          if (anchor && !(ending && !isAwayFromBottom())) afterLayout(scroll.anchor(anchor))
+          if (anchor && !(ending && !isAwayFromBottom())) {
+            // A collapse clicked below a top that has scrolled off screen brings the collapsed line into view.
+            if (!expanded && anchor.y < scroll.viewport.y)
+              afterLayout(() => scroll.scrollChildIntoView(anchor, { align: "start" }))
+            else afterLayout(scroll.anchor(anchor))
+          }
           sessionTabs.setGroupExpanded(sessionID, id, expanded)
           afterLayout(saveScrollAnchor)
+        },
+        keepTopInView: (node) => {
+          if (!scroll || scroll.isDestroyed) return
+          if (node.y < scroll.viewport.y) afterLayout(() => scroll.scrollChildIntoView(node, { align: "start" }))
+          else afterLayout(scroll.anchor(node))
         },
         openStreamingThought: (id) => {
           if (sessionTabs.groupExpanded(sessionID, id) === undefined) sessionTabs.setGroupExpanded(sessionID, id, true)
@@ -3030,7 +3040,7 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
           if (event.y - block.y < COMPACT_TOOL_COLLAPSE_ROWS) toggle()
         }}
       >
-        {props.full()}
+        <CompactToolTop.Provider value={() => block?.y}>{props.full()}</CompactToolTop.Provider>
       </box>
     </Show>
   )
@@ -3295,6 +3305,8 @@ function BlockTool(props: BlockToolProps) {
   const background = () => theme.background.raised.base
   const ctx = use()
   const renderer = useRenderer()
+  const compactTop = useContext(CompactToolTop)
+  let block: BoxRenderable | undefined
   const [hover, setHover] = createSignal(false)
   const error = createMemo(() =>
     stripAnsi(props.error ?? (props.part?.state.status === "error" ? props.part.state.error.message : "")),
@@ -3302,6 +3314,7 @@ function BlockTool(props: BlockToolProps) {
   const permission = useToolPermission(() => props.part)
   return (
     <box
+      ref={block}
       border={["left"]}
       flexShrink={0}
       paddingTop={1}
@@ -3314,9 +3327,13 @@ function BlockTool(props: BlockToolProps) {
       borderColor={theme.background.base}
       onMouseOver={() => props.onClick && setHover(true)}
       onMouseOut={() => setHover(false)}
-      onMouseUp={() => {
-        if (renderer.getSelection()?.getSelectedText()) return
-        props.onClick?.()
+      onMouseUp={(event) => {
+        if (renderer.getSelection()?.getSelectedText() || !props.onClick) return
+        // An opened compact tool's top collapses it to one line, which its wrapper handles.
+        const top = compactTop?.()
+        if (top !== undefined && event.y - top < COMPACT_TOOL_COLLAPSE_ROWS) return
+        if (block) ctx.keepTopInView(block)
+        props.onClick()
       }}
     >
       <Show
