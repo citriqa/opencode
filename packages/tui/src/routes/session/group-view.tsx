@@ -200,6 +200,12 @@ function GroupContent(props: GroupProps) {
   )
 }
 
+/**
+ * The most items an activity group lists before it summarizes them in one line. Typical runs list in full; only an
+ * unusually long one, such as an edit-and-run loop, folds.
+ */
+export const ACTIVITY_LIST_LIMIT = 8
+
 /** Low verbosity: one summary for a run of tools, thoughts and instruction loads. */
 function ActivityGroup(props: GroupProps) {
   const ctx = use()
@@ -223,9 +229,18 @@ function ActivityGroup(props: GroupProps) {
       props.message,
     ),
   )
+  // Each item collapses to a line of its own, so a summary pays off only for more lines than it replaces; fewer items
+  // are listed. They render at the level they have inside a summary, so their disclosures carry over when another item
+  // makes this a summary.
+  const listed = () => props.node.children.length <= ACTIVITY_LIST_LIMIT
   return (
-    <GroupAnchor groupID={disclosure.id()} active={summary().label !== ""}>
-      <Show when={summary().label}>
+    <GroupAnchor groupID={disclosure.id()} active={!listed() && summary().label !== ""}>
+      <Show when={listed()}>
+        <CompactTools.Provider value={true}>
+          <Children {...props} nodes={props.node.children} mode="normal" />
+        </CompactTools.Provider>
+      </Show>
+      <Show when={!listed() && summary().label}>
         <InlineToolRow
           icon={disclosure.expanded() ? "−" : "+"}
           color={hover() ? theme.text.base : theme.text.muted}

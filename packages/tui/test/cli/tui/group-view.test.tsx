@@ -8,7 +8,7 @@ import parsers from "../../../src/parsers-config"
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
 import { ConfigProvider } from "../../../src/config"
 import { ThemeProvider } from "../../../src/context/theme"
-import { SessionGroupView } from "../../../src/routes/session/group-view"
+import { ACTIVITY_LIST_LIMIT, SessionGroupView } from "../../../src/routes/session/group-view"
 import { createTimelineAnchors, groupID, type AnchorTarget } from "../../../src/routes/session/anchors"
 import { context } from "../../../src/routes/session/render-context"
 import type { SessionEntry, SessionGroup } from "../../../src/routes/session/grouping/session"
@@ -207,6 +207,8 @@ test("expanded instructions stay adjacent to their summary and each other", asyn
 
 test("a low activity group with nothing finished stays collapsed behind a status", async () => {
   const config = createTuiResolvedConfig({ animations: false })
+  // More than the group lists, so it summarizes.
+  const ids = Array.from({ length: ACTIVITY_LIST_LIMIT + 1 }, (_, index) => `shell-${index}`)
   const shell = (id: string) => ({
     type: "tool" as const,
     id,
@@ -220,16 +222,16 @@ test("a low activity group with nothing finished stays collapsed behind a status
     agent: "build",
     model: { providerID: "fixture", id: "fixture" },
     time: { created: 0 },
-    content: [shell("one"), shell("two")],
+    content: ids.map(shell),
   }
   const app = await mount({
     row: {
       type: "group",
       kind: "activity",
-      size: 2,
+      size: ids.length,
       completed: false,
       pending: [],
-      children: ["one", "two"].map((partID) => ({
+      children: ids.map((partID) => ({
         type: "entry" as const,
         size: 1,
         entry: { type: "part" as const, ref: { messageID: "a", partID } },
@@ -245,8 +247,54 @@ test("a low activity group with nothing finished stays collapsed behind a status
   try {
     app.renderer.start()
     await app.waitForFrame((frame) => frame.includes("Running command…"))
-    expect(app.captureCharFrame()).not.toContain("Shell one")
-    expect(app.captureCharFrame()).not.toContain("Shell two")
+    expect(app.captureCharFrame()).not.toContain("Shell shell-0")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a low activity group of few items lists them without a summary", async () => {
+  const config = createTuiResolvedConfig({ animations: false })
+  const ids = ["one", "two"]
+  const message: SessionMessageAssistant = {
+    id: "a",
+    type: "assistant",
+    agent: "build",
+    model: { providerID: "fixture", id: "fixture" },
+    time: { created: 0, completed: 2 },
+    content: ids.map((id) => ({
+      type: "tool" as const,
+      id,
+      name: "shell",
+      time: { created: 0, completed: 2 },
+      state: { status: "completed" as const, input: {}, content: [{ type: "text" as const, text: "done" }] },
+    })),
+  }
+  const app = await mount({
+    row: {
+      type: "group",
+      kind: "activity",
+      size: ids.length,
+      completed: true,
+      pending: [],
+      children: ids.map((partID) => ({
+        type: "entry" as const,
+        size: 1,
+        entry: { type: "part" as const, ref: { messageID: "a", partID } },
+      })),
+    },
+    anchors: createTimelineAnchors(),
+    config,
+    expanded: () => false,
+    setExpanded: () => {},
+    message: () => message,
+    entry: (entry) => <text>{entry.type === "part" ? `Shell ${entry.ref.partID}` : ""}</text>,
+  })
+  try {
+    app.renderer.start()
+    await app.waitForFrame((frame) => frame.includes("Shell two"))
+    expect(app.captureCharFrame()).toContain("Shell one")
+    expect(app.captureCharFrame()).not.toContain("2 commands")
   } finally {
     app.renderer.destroy()
   }
@@ -256,29 +304,30 @@ test("failed low activity uses a disclosure icon and keeps details expandable", 
   const config = createTuiResolvedConfig({ animations: false })
   const anchors = createTimelineAnchors()
   const [expanded, setExpanded] = createStore<Record<string, boolean>>({})
+  // More than the group lists, so it summarizes.
+  const ids = Array.from({ length: ACTIVITY_LIST_LIMIT + 1 }, (_, index) => `failed-shell-${index}`)
+  const label = `${ids.length} commands`
   const message: SessionMessageAssistant = {
     id: "a",
     type: "assistant",
     agent: "build",
     model: { providerID: "fixture", id: "fixture" },
     time: { created: 0, completed: 2 },
-    content: [
-      {
-        type: "tool",
-        id: "failed-shell",
-        name: "shell",
-        time: { created: 0, completed: 2 },
-        state: { status: "error", input: {}, error: { type: "Fixture", message: "command failed" } },
-      },
-    ],
+    content: ids.map((id) => ({
+      type: "tool" as const,
+      id,
+      name: "shell",
+      time: { created: 0, completed: 2 },
+      state: { status: "error" as const, input: {}, error: { type: "Fixture", message: "command failed" } },
+    })),
   }
   const row: SessionGroup = {
     type: "group",
     kind: "activity",
-    size: 1,
+    size: ids.length,
     completed: true,
     pending: [],
-    children: [{ type: "entry", size: 1, entry: { type: "part", ref: { messageID: "a", partID: "failed-shell" } } }],
+    children: ids.map((partID) => ({ type: "entry" as const, size: 1, entry: { type: "part" as const, ref: { messageID: "a", partID } } })),
   }
   const app = await mount({
     row,
@@ -291,12 +340,12 @@ test("failed low activity uses a disclosure icon and keeps details expandable", 
   })
   try {
     app.renderer.start()
-    await app.waitForFrame((frame) => frame.includes("1 command"))
-    expect(app.captureCharFrame()).toContain("+ 1 command")
+    await app.waitForFrame((frame) => frame.includes(label))
+    expect(app.captureCharFrame()).toContain(`+ ${label}`)
     expect(app.captureCharFrame()).not.toContain("command failed")
     await app.mockMouse.click(4, anchors.get({ type: "group", groupID: groupID(row, 0)! })?.node.y ?? -1)
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("− 1 command")
+    expect(app.captureCharFrame()).toContain(`− ${label}`)
     expect(app.captureCharFrame()).toContain("command failed")
   } finally {
     app.renderer.destroy()
@@ -312,7 +361,7 @@ test("each tool's media shows once, in its group's strip or under the tool, howe
   })
   await FastCheck.assert(
     FastCheck.asyncProperty(
-      FastCheck.array(tool, { minLength: 1, maxLength: 6 }),
+      FastCheck.array(tool, { minLength: 1, maxLength: ACTIVITY_LIST_LIMIT + 4 }),
       FastCheck.boolean(),
       FastCheck.func(FastCheck.boolean()),
       async (tools, rich, expanded) => {
@@ -346,8 +395,13 @@ test("each tool's media shows once, in its group's strip or under the tool, howe
           strips()
             .flatMap((node) => node.plainText.trim().split(" ").slice(2))
             .toSorted()
-        const hidden = !rich && !expanded(groupID(row, 0)!, row.kind)
-        const expected = tools.map((_, index) => `a/t${index}`).filter((ref) => !hidden || pending.includes(ref))
+        // A group of few items lists them as an expanded one shows them.
+        const listed = row.children.length <= ACTIVITY_LIST_LIMIT
+        const hidden = !rich && !listed && !expanded(groupID(row, 0)!, row.kind)
+        const expected = tools
+          .map((_, index) => `a/t${index}`)
+          .filter((ref) => !hidden || pending.includes(ref))
+          .toSorted()
         try {
           await app.renderOnce()
           expect(shown()).toEqual(expected)
@@ -365,7 +419,8 @@ test("each tool's media shows once, in its group's strip or under the tool, howe
     ),
     { numRuns: 20 },
   )
-})
+  // Groups run past the most an activity group lists, so each of the runs renders more rows.
+}, 20000)
 
 function mount(input: {
   row: SessionGroup
