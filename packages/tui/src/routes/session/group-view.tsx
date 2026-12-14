@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
-import type { Renderable } from "@opentui/core"
+import type { BoxRenderable, Renderable } from "@opentui/core"
 import { useRenderer, type JSX } from "@opentui/solid"
 import type { SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client"
 import { useTheme } from "../../context/theme"
@@ -7,13 +7,14 @@ import { collapsibleThinking, reasoningSummary, thoughtPreview } from "../../con
 import { SplitBorder } from "../../ui/border"
 import { Locale } from "../../util/locale"
 import { EntryAnchor, GroupAnchor, visitEntries } from "./anchor-view"
-import { groupID } from "./anchors"
+import { entryRef, groupID } from "./anchors"
 import { instructionPaths, type PartRef, type SessionEntry, type SessionGroup, type SessionNode } from "./grouping/session"
 import { streamingThought, summarizeActivity } from "./activity-summary"
 import { INLINE_TOOL_ICON_WIDTH, InlineToolRow, ReasoningBody, reasoningContent, toolDisplay } from "./message-parts"
 import { CompactTools, use } from "./render-context"
 import { resolvePart } from "./rows"
 import { useRichMedia } from "../../config/flag"
+import { createStore } from "solid-js/store"
 
 export type ToolRef = { messageID: string; part: SessionMessageAssistantTool }
 
@@ -233,7 +234,7 @@ function ActivityGroup(props: GroupProps) {
     <GroupAnchor groupID={disclosure.id()} active={!listed() && summary().label !== ""}>
       <Show when={listed()}>
         <CompactTools.Provider value={true}>
-          <Children {...props} nodes={props.node.children} mode="normal" />
+          <Children {...props} nodes={props.node.children} mode="normal" spaced />
         </CompactTools.Provider>
       </Show>
       <Show when={!listed() && summary().label}>
@@ -250,9 +251,9 @@ function ActivityGroup(props: GroupProps) {
           {summary().label}
         </InlineToolRow>
         <Show when={disclosure.expanded()}>
-          <box flexDirection="column" gap={1} marginTop={1}>
+          <box flexDirection="column" marginTop={1}>
             <CompactTools.Provider value={true}>
-              <Children {...props} nodes={props.node.children} mode="normal" />
+              <Children {...props} nodes={props.node.children} mode="normal" spaced />
             </CompactTools.Provider>
           </box>
         </Show>
@@ -351,11 +352,25 @@ function PendingEntries(props: GroupProps & { entries: readonly SessionEntry[] }
   )
 }
 
-function Children(props: GroupProps & { nodes: readonly SessionNode[]; mode: "normal" | "thought" | "tool" }) {
+function Children(
+  props: GroupProps & {
+    nodes: readonly SessionNode[]
+    mode: "normal" | "thought" | "tool"
+    /** A blank row around each item taller than a line; one-line items stay packed. */
+    spaced?: boolean
+  },
+) {
+  // Rendered heights by item, keyed by identity rather than position, so an inserted item cannot misalign them.
+  const [heights, setHeights] = createStore<Record<string, number>>({})
+  const key = (node: SessionNode) => {
+    if (node.type === "group") return groupID(node, props.level + 1) ?? ""
+    return JSON.stringify(entryRef(node.entry) ?? node.entry)
+  }
+  const tall = (node: SessionNode | undefined) => node !== undefined && (heights[key(node)] ?? 0) > 1
   return (
     <For each={props.nodes}>
       {(node, index) => {
-        return (
+        const content = () => (
           <Switch>
             <Match when={node.type === "group" ? node : undefined}>
               {(node) => (
@@ -392,6 +407,18 @@ function Children(props: GroupProps & { nodes: readonly SessionNode[]; mode: "no
               )}
             </Match>
           </Switch>
+        )
+        if (!props.spaced) return content()
+        return (
+          <box
+            flexShrink={0}
+            marginTop={index() > 0 && (tall(props.nodes[index() - 1]) || tall(node)) ? 1 : 0}
+            onSizeChange={function (this: BoxRenderable) {
+              setHeights(key(node), this.height)
+            }}
+          >
+            {content()}
+          </box>
         )
       }}
     </For>
