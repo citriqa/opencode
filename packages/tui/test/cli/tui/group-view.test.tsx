@@ -143,13 +143,16 @@ test("retains nested expansion state and registers exact headers and parts", asy
       }),
     )
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("Thought")
-    expect(app.captureCharFrame()).not.toContain("Reset thought body")
+    // Collapsed, the group is one line of its thinking; open, its body is on a line of its own.
+    const opened = (frame: string) =>
+      frame.split("\n").some((line) => line.includes("Reset thought body") && !line.includes("Reset title"))
+    expect(app.captureCharFrame()).toContain("+ Reset title")
+    expect(opened(app.captureCharFrame())).toBe(false)
     const thinkingID = groupID(row, 0)
     if (!thinkingID) throw new Error("Missing thinking group ID")
     setExpanded(thinkingID, true)
-    await app.waitForFrame((frame) => frame.includes("Reset thought body"))
-    expect(app.captureCharFrame()).toContain("Reset thought body")
+    await app.waitForFrame(opened)
+    expect(app.captureCharFrame()).not.toContain("+ Reset title")
   } finally {
     app.renderer.destroy()
   }
@@ -445,6 +448,7 @@ function mount(input: {
                 groupExpanded: input.expanded,
                 setGroupExpanded: input.setExpanded,
                 openStreamingThought: () => {},
+                keepTopInView: () => {},
                 thinkingMode: () => "hide",
                 markdownMode: () => "rendered",
                 groupExploration: () => true,
