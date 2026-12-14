@@ -78,15 +78,11 @@ test("clicking a backfilled thought group toggles it", async () => {
     await setup.waitForFrame((frame) => frame.includes("Turn 00 prompt"))
     await setup.waitForVisualIdle({ quietFrames: 3 })
     const lines = setup.captureCharFrame().split("\n")
-    // Collapsed, a thought group is one line of the thinking itself.
-    const row = lines.findIndex((line) => line.includes("+ Turn 0 A fixed thought."))
+    const row = lines.findIndex((line) => line.includes("+ Thought: Turn 0"))
     expect(row).toBeGreaterThan(0)
     await setup.mockMouse.click(6, row)
     await setup.waitForVisualIdle({ quietFrames: 3 })
-    // Open, it is the thinking alone, its body on a line of its own.
-    const opened = setup.captureCharFrame().split("\n")
-    expect(opened.some((line) => line.includes("+ Turn 0 "))).toBe(false)
-    expect(opened.some((line) => line.trim().endsWith("A fixed thought.") && !line.includes("Turn 0"))).toBe(true)
+    expect(setup.captureCharFrame()).toContain("A fixed thought.")
   } finally {
     setup.renderer.destroy()
     await task

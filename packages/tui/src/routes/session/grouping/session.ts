@@ -27,9 +27,17 @@ export type SessionGroup = {
   completed: boolean
 } & ({ kind: "reasoning" | "instructions" } | { kind: "exploration" | "activity"; pending: PartRef[] })
 
-/** Experimental transcript detail; undefined selects the default production rules. */
-export type Verbosity = "low" | "medium" | "high"
-export const defaultVerbosity: Verbosity = "low"
+/**
+ * Experimental transcript detail; undefined selects the default production rules. Compact groups like low, but lists
+ * short runs and shows each item as a line that opens in place.
+ */
+export type Verbosity = "low" | "compact" | "medium" | "high"
+export const defaultVerbosity: Verbosity = "compact"
+
+/** Whether runs of tools and thoughts form activity groups. */
+export function activityGroups(verbosity: Verbosity) {
+  return verbosity === "low" || verbosity === "compact"
+}
 
 export type SessionRow = SessionEntry | SessionGroup
 
@@ -84,7 +92,7 @@ const explorationTools = new Set(["read", "glob", "grep", "webfetch", "websearch
  */
 export function partPath(part: AppendPart, verbosity: Verbosity): readonly GroupKind[] {
   if (part.type === "tool" && part.name.toLowerCase() === "question") return []
-  const activity: GroupKind[] = verbosity === "low" && part.type !== "text" ? ["activity"] : []
+  const activity: GroupKind[] = activityGroups(verbosity) && part.type !== "text" ? ["activity"] : []
   if (part.type === "reasoning") return [...activity, "reasoning"]
   if (part.type === "tool" && explorationTools.has(part.name.toLowerCase())) return [...activity, "exploration"]
   return activity
@@ -93,7 +101,7 @@ export function partPath(part: AppendPart, verbosity: Verbosity): readonly Group
 /** Instruction loads group; other messages stand alone. */
 export function messagePath(message: SessionMessageInfo, verbosity: Verbosity): readonly GroupKind[] {
   if (instructionPaths(message).length === 0) return []
-  return verbosity === "low" ? ["activity", "instructions"] : ["instructions"]
+  return activityGroups(verbosity) ? ["activity", "instructions"] : ["instructions"]
 }
 
 /** Files loaded by an instruction message; one load can carry several. */

@@ -9,11 +9,6 @@ import { tmpdir } from "./fixture/fixture"
 import { waitForHighlightedFrame } from "./fixture/frame"
 import { mkdir } from "node:fs/promises"
 
-// A collapsed thought group is one line of its thinking; open, its body is on a line of its own, below its title.
-const isSummary = (line: string) => /\+ (First|Second) title/.test(line)
-const opened = (frame: string, which: "First" | "Second") =>
-  frame.split("\n").some((line) => line.includes(`${which} thought body`) && !line.includes(`${which} title`))
-
 test.each([
   [48, 30],
   [80, 0],
@@ -116,9 +111,9 @@ test.each([
     try {
       await Promise.race([ready.promise, task])
       await waitForHighlightedFrame(setup, (frame) => frame.includes("Final marker"))
-      expect(opened(setup.captureCharFrame(), "Second")).toBe(false)
+      expect(setup.captureCharFrame()).not.toContain("Second thought body")
       setup.mockInput.pressKey("u", { ctrl: true, shift: true })
-      await waitForHighlightedFrame(setup, (frame) => frame.split("\n").some(isSummary))
+      await waitForHighlightedFrame(setup, (frame) => frame.includes("Thought:"))
       await setup.waitForVisualIdle({ quietFrames: 3 })
       const find = (node: Renderable): ScrollBoxRenderable | undefined =>
         node instanceof ScrollBoxRenderable && node.getRenderable("msg_b")
@@ -129,14 +124,14 @@ test.each([
       const summaryLine = setup
         .captureCharFrame()
         .split("\n")
-        .findIndex((line) => isSummary(line))
+        .findIndex((line) => line.includes("Thought:"))
       initial.scrollTo(initial.scrollTop + summaryLine - initial.viewport.y)
       await setup.waitForVisualIdle({ quietFrames: 3 })
       const summaryOffset =
         setup
           .captureCharFrame()
           .split("\n")
-          .findIndex((line) => isSummary(line)) - initial.viewport.y
+          .findIndex((line) => line.includes("Thought:")) - initial.viewport.y
       if (lines > 0) expect(summaryOffset).toBe(0)
       setup.mockInput.pressKey("2", { ctrl: true })
       await waitForHighlightedFrame(setup, (frame) => frame.includes("Other session content"))
@@ -144,18 +139,19 @@ test.each([
       await waitForHighlightedFrame(setup, (frame) => {
         const viewport = find(setup.renderer.root)
         return (
-          !!viewport && frame.split("\n").findIndex((line) => isSummary(line)) - viewport.viewport.y === summaryOffset
+          !!viewport &&
+          frame.split("\n").findIndex((line) => line.includes("Thought:")) - viewport.viewport.y === summaryOffset
         )
       })
       await setup.waitForVisualIdle({ quietFrames: 3 })
-      expect(opened(setup.captureCharFrame(), "Second")).toBe(false)
+      expect(setup.captureCharFrame()).not.toContain("Second thought body")
       const summary = find(setup.renderer.root)
       if (!summary) throw new Error("Missing restored summary viewport")
       expect(
         setup
           .captureCharFrame()
           .split("\n")
-          .findIndex((line) => isSummary(line)) - summary.viewport.y,
+          .findIndex((line) => line.includes("Thought:")) - summary.viewport.y,
       ).toBe(summaryOffset)
       setup.mockInput.pressKey("u", { ctrl: true, shift: true })
       await setup.waitForVisualIdle({ quietFrames: 3 })
@@ -164,22 +160,22 @@ test.each([
       setup.mockInput.pressKey("n", { ctrl: true, shift: true })
       await waitForHighlightedFrame(setup, (frame) => frame.includes("Second response"))
       await setup.waitForVisualIdle({ quietFrames: 3 })
-      expect(opened(setup.captureCharFrame(), "Second")).toBe(false)
+      expect(setup.captureCharFrame()).not.toContain("Second thought body")
       setup.mockInput.pressKey("u", { ctrl: true, shift: true })
-      await waitForHighlightedFrame(setup, (frame) => frame.split("\n").some(isSummary))
+      await waitForHighlightedFrame(setup, (frame) => frame.includes("Thought:"))
       await setup.waitForVisualIdle({ quietFrames: 3 })
       const header = setup
         .captureCharFrame()
         .split("\n")
-        .findIndex((line) => isSummary(line))
+        .findIndex((line) => line.includes("Thought:"))
       await setup.mockMouse.click(8, header)
-      await waitForHighlightedFrame(setup, (frame) => opened(frame, "First"))
+      await waitForHighlightedFrame(setup, (frame) => frame.includes("First thought body"))
       setup.mockInput.pressKey("u", { ctrl: true, shift: true })
       await setup.waitForVisualIdle({ quietFrames: 3 })
       setup.mockInput.pressKey("n", { ctrl: true, shift: true })
       await setup.waitForVisualIdle({ quietFrames: 3 })
       setup.mockInput.pressKey("n", { ctrl: true, shift: true })
-      await waitForHighlightedFrame(setup, (frame) => opened(frame, "Second"))
+      await waitForHighlightedFrame(setup, (frame) => frame.includes("Second thought body"))
       await setup.waitForVisualIdle({ quietFrames: 3 })
       const scroll = find(setup.renderer.root)
       if (!scroll) throw new Error("Missing transcript scrollbox")

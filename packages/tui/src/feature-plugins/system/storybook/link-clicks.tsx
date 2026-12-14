@@ -91,6 +91,7 @@ function LinkClicksStory(props: { context: Plugin.Context }) {
           thinkingMode: () => "show",
           markdownMode,
           groupExploration: () => false,
+          verbosity: () => "low",
           diffWrapMode: () => "word",
           models: () => [],
           messageIndex: () => undefined,
