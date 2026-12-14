@@ -162,8 +162,9 @@ export const Info = Schema.Struct({
       submit_scroll: Schema.optional(Schema.Literals(["bottom", "keep"])).annotate({
         description: "Jump to the latest message when sending a prompt, or keep the current transcript position",
       }),
-      thinking: Schema.optional(Schema.Literals(["show", "hide"])).annotate({
-        description: "Show or hide model reasoning by default",
+      thinking: Schema.optional(Schema.Literals(["auto", "show", "hide"])).annotate({
+        description:
+          "Show or hide model reasoning by default; 'auto' shows it while it streams and collapses it once scrolled out of view",
       }),
       grouping: Schema.optional(Schema.Literals(["auto", "none"])).annotate({
         description: "Group related transcript items automatically or render each item separately",

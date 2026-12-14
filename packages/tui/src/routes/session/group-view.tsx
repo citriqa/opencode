@@ -1,9 +1,9 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
 import { RGBA, type Renderable } from "@opentui/core"
 import { useRenderer, type JSX } from "@opentui/solid"
 import type { SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client"
 import { useTheme } from "../../context/theme"
-import { reasoningSummary } from "../../context/thinking"
+import { collapsibleThinking, reasoningSummary } from "../../context/thinking"
 import { SplitBorder } from "../../ui/border"
 import { Locale } from "../../util/locale"
 import { EntryAnchor, GroupAnchor, visitEntries } from "./anchor-view"
@@ -101,7 +101,15 @@ function GroupContent(props: GroupProps) {
       return total + (start === undefined || end === undefined ? 0 : Math.max(0, end - start))
     }, 0),
   )
-  const grouped = () => (props.node.kind === "reasoning" ? ctx.thinkingMode() === "hide" : ctx.groupExploration())
+  const grouped = () =>
+    props.node.kind === "reasoning" ? collapsibleThinking(ctx.thinkingMode()) : ctx.groupExploration()
+  // Reasoning seen while it streams opens, so the reader can follow it; the session collapses it once it has
+  // scrolled out of view.
+  createEffect(() => {
+    if (props.node.kind !== "reasoning" || props.completed || ctx.thinkingMode() !== "auto") return
+    const key = id()
+    if (key && thoughts().length > 0) untrack(() => ctx.openStreamingThought(key))
+  })
   const completed = () =>
     props.node.kind === "reasoning"
       ? props.completed

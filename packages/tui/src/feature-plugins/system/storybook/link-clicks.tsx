@@ -86,6 +86,7 @@ function LinkClicksStory(props: { context: Plugin.Context }) {
           anchors: createTimelineAnchors(),
           groupExpanded: () => true,
           setGroupExpanded: () => {},
+          openStreamingThought: () => {},
           thinkingMode: () => "show",
           markdownMode,
           groupExploration: () => false,
