@@ -293,7 +293,7 @@ export function Session(props: {
   renderer.on("resize", windowTranscript)
   onCleanup(() => renderer.off("resize", windowTranscript))
   const dimensions = useTerminalDimensions()
-  const thinkingMode = createMemo<ThinkingMode>(() => config.session?.thinking ?? "auto")
+  const thinkingMode = createMemo<ThinkingMode>(() => config.session?.thinking ?? "fold")
   const showScrollbar = createMemo(() => config.session?.scrollbar ?? false)
   const markdownMode = createMemo(() => config.session?.markdown ?? "rendered")
   const diffWrapMode = createMemo(() => config.diffs?.wrap ?? "word")
@@ -612,19 +612,19 @@ export function Session(props: {
     if (awayFromBottom()) updateAwayFromBottom()
   }
   /**
-   * "auto" thinking: reasoning, and the activity summaries that can hold it, collapse once scrolled entirely above the
+   * "fold" thinking: reasoning, and the activity summaries that can hold it, collapse once scrolled entirely above the
    * viewport. Only mounted groups are
    * checked, and the transcript mounts well past the viewport, so a group always collapses before it unmounts. The first
    * row starting on screen keeps its place, so the reader's view does not move as the content above it shrinks.
    */
   let collapsingThoughts = false
   function collapseScrolledThoughts() {
-    if (collapsingThoughts || thinkingMode() !== "auto") return
+    if (collapsingThoughts || thinkingMode() !== "fold") return
     collapsingThoughts = true
     // Scroll and resize events arrive mid-frame; collapse once the frame's handlers have run.
     queueMicrotask(() => {
       collapsingThoughts = false
-      if (!scroll || scroll.isDestroyed || thinkingMode() !== "auto") return
+      if (!scroll || scroll.isDestroyed || thinkingMode() !== "fold") return
       const top = scroll.viewport.y
       const scrolled = anchors.list().flatMap((anchor) => {
         if (anchor.target.type !== "group" || anchor.node.y + anchor.node.height > top) return []
@@ -1417,7 +1417,7 @@ export function Session(props: {
       title: (() => {
         const next = nextThinkingMode(thinkingMode())
         if (next === "hide") return "Collapse thinking"
-        if (next === "auto") return "Collapse thinking once scrolled away"
+        if (next === "fold") return "Fold thinking away once scrolled past"
         return "Expand thinking"
       })(),
       id: "session.toggle.thinking",
