@@ -330,7 +330,11 @@ test("failed low activity uses a disclosure icon and keeps details expandable", 
     size: ids.length,
     completed: true,
     pending: [],
-    children: ids.map((partID) => ({ type: "entry" as const, size: 1, entry: { type: "part" as const, ref: { messageID: "a", partID } } })),
+    children: ids.map((partID) => ({
+      type: "entry" as const,
+      size: 1,
+      entry: { type: "part" as const, ref: { messageID: "a", partID } },
+    })),
   }
   const app = await mount({
     row,

@@ -155,7 +155,7 @@ import { defaultVerbosity, type GroupKind, type SessionEntry } from "./grouping/
 import { SessionGroupView, type ToolRef } from "./group-view"
 import { createSessionGallery, galleryMessages, inPart } from "./gallery"
 import { useEntryAnchor } from "./anchor-view"
-import { containsAnchor, createTimelineAnchors, groupID, groupIDKind } from "./anchors"
+import { containsAnchor, createTimelineAnchors, groupIDKind } from "./anchors"
 import { rowsAfter, rowsBefore, rowWeight } from "./mount-budget"
 import { findMatches, findParts, findPattern, sameFindMatch, type FindMatch } from "./find"
 import { FindBar, FindText, useFindHighlight } from "./find-view"
@@ -662,6 +662,19 @@ export function Session(props: {
       afterLayout(saveScrollAnchor)
     })
   }
+  /**
+   * Content opening or collapsing keeps its top in view. A reader following the bottom keeps following it, as far as
+   * the top stays on screen; a reader further up keeps the top on its row; a top already off screen, as when a long
+   * block collapses from a click far down, scrolls to the top edge.
+   */
+  function keepTopInView(node: Renderable) {
+    if (!scroll || scroll.isDestroyed) return
+    const reveal = () => {
+      if (!node.isDestroyed && node.y < scroll.viewport.y) scroll.scrollChildIntoView(node, { align: "start" })
+    }
+    if (node.y < scroll.viewport.y || !isAwayFromBottom()) afterLayout(reveal)
+    else afterLayout(scroll.anchor(node))
+  }
   function updateAwayFromBottom() {
     const preserveWindow = revealingOlderRows || revealingNewerRows || !!ensureAllRowsPending || !!firstJump()
     if (isAwayFromBottom()) setHiddenRows((current) => current ?? hidden())
@@ -1151,13 +1164,15 @@ export function Session(props: {
     const compaction = last?.type === "message" && last.messageID === id
     // Find and message jumps keep their message at the bottom too, where the toggle ends them as a scroll does.
     if (compaction && !navigationSlack()) setNavigationMessage(undefined)
-    // A group that ends the transcript would open off screen while the reader follows the bottom.
-    const following = (compaction || (last?.type === "group" && groupID(last, 0) === id)) && !isAwayFromBottom()
-    // A compaction that opens there reads from its start, and one closed from inside goes back to its line.
-    const top = !!anchor && (anchor.y < scroll.viewport.y || (following && compaction && expanded))
-    if (top) scroll.scrollChildIntoView(anchor, { align: "start" })
-    // Keeps the toggled disclosure's header on its viewport row through the next layout.
-    if (anchor && !top && !following) afterLayout(scroll.anchor(anchor))
+    const summary = compactionFolds(id) ? anchor : undefined
+    if (anchor && !summary) keepTopInView(anchor)
+    const following = compaction && !isAwayFromBottom()
+    // A compaction that opens at the end of the transcript, with the reader following it, reads from its start, and one
+    // closed from inside goes back to its line.
+    const top = !!summary && (summary.y < scroll.viewport.y || (following && expanded))
+    if (top) scroll.scrollChildIntoView(summary, { align: "start" })
+    // Keeps the toggled summary's header on its viewport row through the next layout.
+    if (summary && !top && !following) afterLayout(scroll.anchor(summary))
     sessionTabs.setGroupExpanded(sessionID, id, expanded)
     // The body can leave the bottom below the view without a scroll event.
     afterLayout(updateAwayFromBottom)
@@ -1843,11 +1858,7 @@ export function Session(props: {
         anchors,
         groupExpanded,
         setGroupExpanded,
-        keepTopInView: (node) => {
-          if (!scroll || scroll.isDestroyed) return
-          if (node.y < scroll.viewport.y) afterLayout(() => scroll.scrollChildIntoView(node, { align: "start" }))
-          else afterLayout(scroll.anchor(node))
-        },
+        keepTopInView,
         openStreamingThought: (id) => {
           if (sessionTabs.groupExpanded(sessionID, id) === undefined) sessionTabs.setGroupExpanded(sessionID, id, true)
         },
@@ -3146,7 +3157,12 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
   const theme = useTheme()
   const pathFormatter = usePathFormatter()
   const [open, setOpen] = createSignal(false)
-  const toggle = () => setOpen((value) => !value)
+  // The wrapper outlives the switch between the line and the block, so it carries their shared top.
+  let wrapper: BoxRenderable | undefined
+  const toggle = () => {
+    if (wrapper) ctx.keepTopInView(wrapper)
+    setOpen((value) => !value)
+  }
   const running = () => props.part.state.status === "streaming" || props.part.state.status === "running"
   const label = createMemo(() => {
     const file = (value: unknown) => pathFormatter.format(stringValue(value))
@@ -3168,35 +3184,39 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
         const files = parseApplyPatchFiles(props.metadata.files).map((item) => item.relativePath)
         const targets = files.length
           ? files
-          : [...(stringValue(props.input.patchText) ?? "").matchAll(/\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g)].map(
-              (match) => match[1].trim(),
-            )
-        return targets.length ? `Patch ${targets.map((target) => pathFormatter.format(target)).join(", ")}` : "Patching…"
+          : [
+              ...(stringValue(props.input.patchText) ?? "").matchAll(/\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g),
+            ].map((match) => match[1].trim())
+        return targets.length
+          ? `Patch ${targets.map((target) => pathFormatter.format(target)).join(", ")}`
+          : "Patching…"
       }
     }
   })
   return (
-    <Show
-      when={open()}
-      fallback={
-        <InlineTool
-          icon={props.display === "shell" ? "$" : "←"}
-          // Muted like the thinking around it; the accented icon marks it as a command or edit.
-          iconColor={theme.text.action.primary.base}
-          spinner={running()}
-          pending={label()}
-          complete={true}
-          part={props.part}
-          onClick={toggle}
-          onErrorClick={toggle}
-        >
-          {Locale.truncateWidth(props.display === "shell" ? label().slice(2) : label(), Math.max(8, ctx.width - 6))}
-        </InlineTool>
-      }
-    >
-      {/* A click on a block's head collapses it to the line again; below it, the block's own click applies. */}
-      <CompactToolCollapse.Provider value={toggle}>{props.full()}</CompactToolCollapse.Provider>
-    </Show>
+    <box ref={wrapper} flexShrink={0}>
+      <Show
+        when={open()}
+        fallback={
+          <InlineTool
+            icon={props.display === "shell" ? "$" : "←"}
+            // Muted like the thinking around it; the accented icon marks it as a command or edit.
+            iconColor={theme.text.action.primary.base}
+            spinner={running()}
+            pending={label()}
+            complete={true}
+            part={props.part}
+            onClick={toggle}
+            onErrorClick={toggle}
+          >
+            {Locale.truncateWidth(props.display === "shell" ? label().slice(2) : label(), Math.max(8, ctx.width - 6))}
+          </InlineTool>
+        }
+      >
+        {/* A click on a block's head collapses it to the line again; below it, the block's own click applies. */}
+        <CompactToolCollapse.Provider value={toggle}>{props.full()}</CompactToolCollapse.Provider>
+      </Show>
+    </box>
   )
 }
 
@@ -3720,11 +3740,7 @@ function ShellDisplay(props: {
           <Show
             when={isRunning()}
             fallback={
-              <text
-                fg={theme.text.base}
-                wrapMode={expanded() ? "word" : "char"}
-                maxHeight={expanded() ? undefined : 2}
-              >
+              <text fg={theme.text.base} wrapMode={expanded() ? "word" : "char"} maxHeight={expanded() ? undefined : 2}>
                 {limitedInput()}
               </text>
             }
