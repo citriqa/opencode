@@ -38,6 +38,7 @@ test("reasoning follows the markdown setting, also when it changes", async () =>
                 anchors: createTimelineAnchors(),
                 groupExpanded: () => false,
                 setGroupExpanded: () => {},
+                openStreamingThought: () => {},
                 thinkingMode: () => "show",
                 markdownMode: mode,
                 groupExploration: () => true,
