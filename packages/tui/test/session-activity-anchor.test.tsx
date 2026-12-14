@@ -18,7 +18,7 @@ const session = {
   time: { created: 0, updated: 0 },
 }
 const model = { providerID: "fixture", id: "fixture" }
-// Turn N runs N + 2 commands, so every Low summary label is unique.
+// Turn N runs N + 10 commands, past the most an activity group lists, so every Low summary label is unique.
 const messages: SessionMessageInfo[] = Array.from({ length: 6 }, (_, turn) => [
   { type: "user" as const, id: `user-${turn}`, text: `Turn ${turn} prompt`, time: { created: turn * 10 } },
   {
@@ -29,7 +29,7 @@ const messages: SessionMessageInfo[] = Array.from({ length: 6 }, (_, turn) => [
     finish: "stop" as const,
     time: { created: turn * 10 + 1, completed: turn * 10 + 3 },
     content: [
-      ...Array.from({ length: turn + 2 }, (_, index) => ({
+      ...Array.from({ length: turn + 10 }, (_, index) => ({
         type: "tool" as const,
         id: `shell-${turn}-${index}`,
         name: "shell",
@@ -56,7 +56,7 @@ const running: SessionMessageInfo[] = [
     agent: "build",
     model,
     time: { created: 101 },
-    content: Array.from({ length: 1 }, (_, index) => ({
+    content: Array.from({ length: 9 }, (_, index) => ({
       type: "tool" as const,
       id: `shell-running-${index}`,
       name: "shell",
@@ -131,7 +131,7 @@ async function withSession(run: (setup: Setup) => Promise<void>, history = messa
   try {
     await Promise.race([ready.promise, task])
     await setup.waitForFrame((frame) =>
-      frame.includes(history === messages ? "Turn 5 answer" : history === tall ? "Tall answer" : "1 command"),
+      frame.includes(history === messages ? "Turn 5 answer" : history === tall ? "Tall answer" : "9 commands"),
     )
     await setup.waitForVisualIdle({ quietFrames: 3 })
     await run(setup)
@@ -169,13 +169,13 @@ test.each([3])(
         Promise.resolve(),
       )
       await setup.waitForVisualIdle({ quietFrames: 3 })
-      const commands = [7, 6, 5, 4].find((count) => {
+      const commands = [15, 14, 13, 12].find((count) => {
         const row = rowOf(setup.captureCharFrame(), `${count} commands`)
         return row > 4 && row < 18
       })
       expect(commands).toBeDefined()
       const label = `${commands} commands`
-      const turn = commands! - 2
+      const turn = commands! - 10
 
       const expand = await toggle(setup, label)
       expect(expand.frames).toEqual([expand.row])
@@ -195,7 +195,7 @@ test.each([3])(
 test("a low activity summary that ends the transcript opens like v2 at the bottom", async () => {
   await withSession(
     async (setup) => {
-      const label = "1 command"
+      const label = "9 commands"
       const expand = await toggle(setup, label)
       const expanded = lines(setup.captureCharFrame())
       const row = expanded.findIndex((line) => line.includes(`− ${label}`))
