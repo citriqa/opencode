@@ -20,6 +20,11 @@ export function reasoningSummary(text: string) {
   return { title: match[1].trim(), body: content.slice(match[0].length).trimEnd() }
 }
 
+/** Reasoning as one line of plain text, for a collapsed thought: bold markers dropped, whitespace runs one space. */
+export function thoughtPreview(text: string) {
+  return text.replaceAll("**", "").replace(/\s+/g, " ").trim()
+}
+
 // Cycle order matches the slash command: auto → show → hide → auto.
 export function nextThinkingMode(current: ThinkingMode): ThinkingMode {
   const idx = MODES.indexOf(current)

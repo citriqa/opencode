@@ -34,6 +34,7 @@ test("markdown table grid lines use the theme border color", async () => {
                 groupExpanded: () => false,
                 setGroupExpanded: () => {},
                 openStreamingThought: () => {},
+                keepTopInView: () => {},
                 thinkingMode: () => "show",
                 markdownMode: () => "rendered",
                 groupExploration: () => true,

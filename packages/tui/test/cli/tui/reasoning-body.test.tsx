@@ -39,6 +39,7 @@ test("reasoning follows the markdown setting, also when it changes", async () =>
                 groupExpanded: () => false,
                 setGroupExpanded: () => {},
                 openStreamingThought: () => {},
+                keepTopInView: () => {},
                 thinkingMode: () => "show",
                 markdownMode: mode,
                 groupExploration: () => true,
