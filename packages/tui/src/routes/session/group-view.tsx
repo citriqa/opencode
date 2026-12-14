@@ -6,6 +6,7 @@ import { useTheme } from "../../context/theme"
 import { collapsibleThinking, reasoningSummary, thoughtPreview } from "../../context/thinking"
 import { SplitBorder } from "../../ui/border"
 import { Locale } from "../../util/locale"
+import { stringWidth } from "../../util/string-width"
 import { EntryAnchor, GroupAnchor, visitEntries } from "./anchor-view"
 import { entryRef, groupID } from "./anchors"
 import {
@@ -101,6 +102,14 @@ function GroupContent(props: GroupProps) {
     if (item.part.time?.completed !== undefined || item.message.time.completed !== undefined) return null
     return previous
   }, null)
+  // A finished thought that fits a line of the open thinking (inside the group's indent, the side line and its
+  // padding) has nothing to reveal, so it stays open rather than behind a line to click.
+  const oneLine = createMemo(() => {
+    const [only, ...rest] = thoughts()
+    if (props.node.kind !== "reasoning" || !props.completed || !only || rest.length > 0) return false
+    const text = reasoningContent(only.part)
+    return !/\n/.test(text) && stringWidth(thoughtPreview(text)) <= ctx.width - 3 - 2
+  })
   // A single read or search is a line of its own, so a summary of it would only add a click.
   const grouped = () =>
     props.node.kind === "reasoning"
@@ -169,7 +178,7 @@ function GroupContent(props: GroupProps) {
             {/* Open, a group is its thinking alone, and a click on it collapses it to one line. The anchor is the
                 group's own box, which outlives the open body. */}
             <Show
-              when={expanded()}
+              when={expanded() || oneLine()}
               fallback={
                 <InlineToolRow
                   icon="+"
@@ -196,7 +205,12 @@ function GroupContent(props: GroupProps) {
                 </InlineToolRow>
               }
             >
-              <box paddingLeft={3} onMouseUp={(event) => disclosure.toggle(event.currentTarget?.parent)}>
+              <box
+                paddingLeft={3}
+                onMouseUp={(event) => {
+                  if (!oneLine()) disclosure.toggle(event.currentTarget?.parent)
+                }}
+              >
                 {children("thought")}
               </box>
             </Show>
