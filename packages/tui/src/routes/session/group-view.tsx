@@ -173,9 +173,9 @@ function GroupContent(props: GroupProps) {
               fallback={
                 <InlineToolRow
                   icon="+"
-                  // Muted like the open thinking; the icon's warning color marks it as a thought.
+                  // Muted like the open thinking; the icon, in the main text color, marks it as a thought.
                   color={hover() ? theme.text.base : theme.text.muted}
-                  iconColor={theme.text.feedback.warning.base}
+                  iconColor={theme.text.base}
                   complete={props.completed}
                   pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
                   spinner={!props.completed}
@@ -461,8 +461,8 @@ function ThoughtEntry(props: { entry: SessionEntry; message: Renderers["message"
         <box
           border={["left"]}
           customBorderChars={SplitBorder.customBorderChars}
-          // The warning color of a collapsed thought's icon, so open and collapsed thinking read as one kind of line.
-          borderColor={theme.text.feedback.warning.base}
+          // The color of a collapsed thought's icon, so open and collapsed thinking read as one kind of line.
+          borderColor={theme.text.base}
           paddingLeft={1}
         >
           <ReasoningBody content={content()} streaming={streaming()} sourceStreaming={streaming()} />
