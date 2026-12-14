@@ -3410,7 +3410,14 @@ function BlockTool(props: BlockToolProps) {
         </box>
       </Show>
       <Show when={hasBody()}>
-        <box paddingTop={hasHead() ? 0 : 1} paddingBottom={1} paddingLeft={2} paddingRight={2} gap={1}>
+        {/* A collapsible block, among spaced activity items, needs no padding row below its body either. */}
+        <box
+          paddingTop={hasHead() ? 0 : 1}
+          paddingBottom={collapse ? 0 : 1}
+          paddingLeft={2}
+          paddingRight={2}
+          gap={1}
+        >
           {body()}
           <Show when={error()}>
             <text fg={props.errorColor ?? theme.text.feedback.error.base}>{error()}</text>
