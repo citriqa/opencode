@@ -8,7 +8,13 @@ import { SplitBorder } from "../../ui/border"
 import { Locale } from "../../util/locale"
 import { EntryAnchor, GroupAnchor, visitEntries } from "./anchor-view"
 import { entryRef, groupID } from "./anchors"
-import { instructionPaths, type PartRef, type SessionEntry, type SessionGroup, type SessionNode } from "./grouping/session"
+import {
+  instructionPaths,
+  type PartRef,
+  type SessionEntry,
+  type SessionGroup,
+  type SessionNode,
+} from "./grouping/session"
 import { streamingThought, summarizeActivity } from "./activity-summary"
 import { INLINE_TOOL_ICON_WIDTH, InlineToolRow, ReasoningBody, reasoningContent, toolDisplay } from "./message-parts"
 import { CompactTools, use } from "./render-context"
@@ -175,11 +181,16 @@ function GroupContent(props: GroupProps) {
                   spinner={!props.completed}
                   onMouseOver={() => setHover(true)}
                   onMouseOut={() => setHover(false)}
-                  onMouseUp={toggle}
+                  // The group's own box, around the line and the open thinking alike, keeps its top in view.
+                  onMouseUp={(event) => disclosure.toggle(event.currentTarget?.parent)}
                 >
                   {/* Collapsed, the thinking itself, up to the line's end. */}
                   {Locale.truncateWidth(
-                    thoughtPreview(thoughts().map((item) => reasoningContent(item.part)).join(" ")),
+                    thoughtPreview(
+                      thoughts()
+                        .map((item) => reasoningContent(item.part))
+                        .join(" "),
+                    ),
                     Math.max(8, ctx.width - 3 - INLINE_TOOL_ICON_WIDTH),
                   )}
                 </InlineToolRow>
@@ -450,7 +461,8 @@ function ThoughtEntry(props: { entry: SessionEntry; message: Renderers["message"
         <box
           border={["left"]}
           customBorderChars={SplitBorder.customBorderChars}
-          borderColor={theme.decrease(theme.background.raised.base)}
+          // The warning color of a collapsed thought's icon, so open and collapsed thinking read as one kind of line.
+          borderColor={theme.text.feedback.warning.base}
           paddingLeft={1}
         >
           <ReasoningBody content={content()} streaming={streaming()} sourceStreaming={streaming()} />
