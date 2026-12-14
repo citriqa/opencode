@@ -43,6 +43,7 @@ test("reasoning follows the markdown setting, also when it changes", async () =>
                 thinkingMode: () => "show",
                 markdownMode: mode,
                 groupExploration: () => true,
+                verbosity: () => "low",
                 legacyTurns: () => false,
                 diffWrapMode: () => "word",
                 models: () => [],

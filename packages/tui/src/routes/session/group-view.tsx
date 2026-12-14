@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
-import type { BoxRenderable, Renderable } from "@opentui/core"
+import { RGBA, type BoxRenderable, type Renderable } from "@opentui/core"
 import { useRenderer, type JSX } from "@opentui/solid"
 import type { SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client"
 import { useTheme } from "../../context/theme"
@@ -102,19 +102,27 @@ function GroupContent(props: GroupProps) {
     if (item.part.time?.completed !== undefined || item.message.time.completed !== undefined) return null
     return previous
   }, null)
+  const compact = () => ctx.verbosity() === "compact"
+  const duration = createMemo(() =>
+    thoughts().reduce((total, item) => {
+      const start = item.part.time?.created
+      const end = item.part.time?.completed
+      return total + (start === undefined || end === undefined ? 0 : Math.max(0, end - start))
+    }, 0),
+  )
   // A finished thought that fits a line of the open thinking (inside the group's indent, the side line and its
   // padding) has nothing to reveal, so it stays open rather than behind a line to click.
   const oneLine = createMemo(() => {
     const [only, ...rest] = thoughts()
-    if (props.node.kind !== "reasoning" || !props.completed || !only || rest.length > 0) return false
+    if (!compact() || props.node.kind !== "reasoning" || !props.completed || !only || rest.length > 0) return false
     const text = reasoningContent(only.part)
     return !/\n/.test(text) && stringWidth(thoughtPreview(text)) <= ctx.width - 3 - 2
   })
-  // A single read or search is a line of its own, so a summary of it would only add a click.
+  // In compact verbosity a single read or search is a line of its own, so a summary of it would only add a click.
   const grouped = () =>
     props.node.kind === "reasoning"
       ? collapsibleThinking(ctx.thinkingMode())
-      : ctx.groupExploration() && entries().length > 1
+      : ctx.groupExploration() && (!compact() || entries().length > 1)
   // Reasoning seen while it streams opens, so the reader can follow it; the session collapses it once it has
   // scrolled out of view.
   createEffect(() => {
@@ -175,44 +183,82 @@ function GroupContent(props: GroupProps) {
       >
         <Show when={thoughts().length > 0}>
           <Show when={grouped()} fallback={children("normal")}>
-            {/* Open, a group is its thinking alone, and a click on it collapses it to one line. The anchor is the
-                group's own box, which outlives the open body. */}
             <Show
-              when={expanded() || oneLine()}
+              when={compact()}
               fallback={
-                <InlineToolRow
-                  icon="+"
-                  // Muted like the open thinking; the icon, in the main text color, marks it as a thought.
-                  color={hover() ? theme.text.base : theme.text.muted}
-                  iconColor={theme.text.base}
-                  complete={props.completed}
-                  pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
-                  spinner={!props.completed}
-                  onMouseOver={() => setHover(true)}
-                  onMouseOut={() => setHover(false)}
-                  // The group's own box, around the line and the open thinking alike, keeps its top in view.
-                  onMouseUp={(event) => disclosure.toggle(event.currentTarget?.parent)}
-                >
-                  {/* Collapsed, the thinking itself, up to the line's end. */}
-                  {Locale.truncateWidth(
-                    thoughtPreview(
-                      thoughts()
-                        .map((item) => reasoningContent(item.part))
-                        .join(" "),
-                    ),
-                    Math.max(8, ctx.width - 3 - INLINE_TOOL_ICON_WIDTH),
-                  )}
-                </InlineToolRow>
+                <>
+                  <InlineToolRow
+                    icon={expanded() ? "-" : "+"}
+                    color={
+                      !props.completed
+                        ? theme.text.base
+                        : hover() || expanded()
+                          ? theme.text.feedback.warning.base
+                          : RGBA.fromValues(
+                              theme.text.feedback.warning.base.r,
+                              theme.text.feedback.warning.base.g,
+                              theme.text.feedback.warning.base.b,
+                              0.6,
+                            )
+                    }
+                    complete={props.completed}
+                    pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
+                    spinner={!props.completed}
+                    onMouseOver={() => setHover(true)}
+                    onMouseOut={() => setHover(false)}
+                    // The group's own box, around the header and the open thinking, keeps its top in view.
+                    onMouseUp={(event) => disclosure.toggle(event.currentTarget?.parent)}
+                  >
+                    {props.completed ? "Thought" : latest() ? `Thinking: ${latest()}` : "Thinking"}
+                    <Show when={props.completed && !expanded() && latest()}>: {latest()}</Show>
+                    <Show when={props.completed && thoughts().length > 1}> · {thoughts().length} steps</Show>
+                    <Show when={props.completed && duration()}> · {Locale.duration(duration())}</Show>
+                  </InlineToolRow>
+                  <Show when={expanded()}>
+                    <box paddingLeft={3}>{children("thought")}</box>
+                  </Show>
+                </>
               }
             >
-              <box
-                paddingLeft={3}
-                onMouseUp={(event) => {
-                  if (!oneLine()) disclosure.toggle(event.currentTarget?.parent)
-                }}
+              {/* Compact: open, a group is its thinking alone, and a click on it collapses it to one line. The anchor
+                is the group's own box, which outlives the open body. */}
+              <Show
+                when={expanded() || oneLine()}
+                fallback={
+                  <InlineToolRow
+                    icon="+"
+                    // Muted like the open thinking; the icon, in the main text color, marks it as a thought.
+                    color={hover() ? theme.text.base : theme.text.muted}
+                    iconColor={theme.text.base}
+                    complete={props.completed}
+                    pending={latest() ? `Thinking: ${latest()}` : "Thinking"}
+                    spinner={!props.completed}
+                    onMouseOver={() => setHover(true)}
+                    onMouseOut={() => setHover(false)}
+                    // The group's own box, around the line and the open thinking alike, keeps its top in view.
+                    onMouseUp={(event) => disclosure.toggle(event.currentTarget?.parent)}
+                  >
+                    {/* Collapsed, the thinking itself, up to the line's end. */}
+                    {Locale.truncateWidth(
+                      thoughtPreview(
+                        thoughts()
+                          .map((item) => reasoningContent(item.part))
+                          .join(" "),
+                      ),
+                      Math.max(8, ctx.width - 3 - INLINE_TOOL_ICON_WIDTH),
+                    )}
+                  </InlineToolRow>
+                }
               >
-                {children("thought")}
-              </box>
+                <box
+                  paddingLeft={3}
+                  onMouseUp={(event) => {
+                    if (!oneLine()) disclosure.toggle(event.currentTarget?.parent)
+                  }}
+                >
+                  {children("thought")}
+                </box>
+              </Show>
             </Show>
           </Show>
         </Show>
@@ -251,10 +297,11 @@ function ActivityGroup(props: GroupProps) {
       props.message,
     ),
   )
-  // Each item collapses to a line of its own, so a summary pays off only for more lines than it replaces; fewer items
-  // are listed. They render at the level they have inside a summary, so their disclosures carry over when another item
+  // In compact verbosity each item collapses to a line of its own, so a summary pays off only for more lines than it
+  // replaces; fewer items are listed. They render at the level they have inside a summary, so their disclosures carry over when another item
   // makes this a summary.
-  const listed = () => props.node.children.length <= ACTIVITY_LIST_LIMIT
+  const compact = () => ctx.verbosity() === "compact"
+  const listed = () => compact() && props.node.children.length <= ACTIVITY_LIST_LIMIT
   return (
     <GroupAnchor groupID={disclosure.id()} active={!listed() && summary().label !== ""}>
       <Show when={listed()}>
@@ -276,11 +323,20 @@ function ActivityGroup(props: GroupProps) {
           {summary().label}
         </InlineToolRow>
         <Show when={disclosure.expanded()}>
-          <box flexDirection="column" marginTop={1}>
-            <CompactTools.Provider value={true}>
-              <Children {...props} nodes={props.node.children} mode="normal" spaced />
-            </CompactTools.Provider>
-          </box>
+          <Show
+            when={compact()}
+            fallback={
+              <box flexDirection="column" gap={1} marginTop={1}>
+                <Children {...props} nodes={props.node.children} mode="normal" />
+              </box>
+            }
+          >
+            <box flexDirection="column" marginTop={1}>
+              <CompactTools.Provider value={true}>
+                <Children {...props} nodes={props.node.children} mode="normal" spaced />
+              </CompactTools.Provider>
+            </box>
+          </Show>
         </Show>
         <Show when={richMedia() && !disclosure.expanded() && !props.imagesOutside && tools().length > 0}>
           {props.images(tools)}
@@ -451,7 +507,9 @@ function Children(
 }
 
 function ThoughtEntry(props: { entry: SessionEntry; message: Renderers["message"]; first: boolean }) {
+  const ctx = use()
   const theme = useTheme()
+  const compact = () => ctx.verbosity() === "compact"
   const message = createMemo(() => {
     if (props.entry.type !== "part") return
     const item = props.message(props.entry.ref.messageID)
@@ -470,13 +528,13 @@ function ThoughtEntry(props: { entry: SessionEntry; message: Renderers["message"
   const streaming = () => part()?.time?.completed === undefined && message()?.time.completed === undefined
   return (
     <Show when={content()}>
-      {/* Steps are spaced apart; an open group has no header above its first. */}
-      <EntryAnchor entry={props.entry} marginTop={props.first ? 0 : 1}>
+      {/* Steps are spaced apart; in compact verbosity an open group has no header above its first. */}
+      <EntryAnchor entry={props.entry} marginTop={compact() && props.first ? 0 : 1}>
         <box
           border={["left"]}
           customBorderChars={SplitBorder.customBorderChars}
-          // The color of a collapsed thought's icon, so open and collapsed thinking read as one kind of line.
-          borderColor={theme.text.base}
+          // Compact: the color of a collapsed thought's icon, so open and collapsed thinking read as one kind of line.
+          borderColor={compact() ? theme.text.base : theme.decrease(theme.background.raised.base)}
           paddingLeft={1}
         >
           <ReasoningBody content={content()} streaming={streaming()} sourceStreaming={streaming()} />

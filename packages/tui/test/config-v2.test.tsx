@@ -128,8 +128,8 @@ test("shows the TPS default in session settings", () => {
 test("shows transcript verbosity in session settings", () => {
   expect(settings.find((setting) => setting.path.join(".") === "session.verbosity")).toMatchObject({
     category: "Session",
-    default: "low",
-    values: ["low", "medium", "high"],
+    default: "compact",
+    values: ["low", "compact", "medium", "high"],
   })
 })
 

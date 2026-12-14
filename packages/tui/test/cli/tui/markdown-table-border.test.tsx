@@ -38,6 +38,7 @@ test("markdown table grid lines use the theme border color", async () => {
                 thinkingMode: () => "show",
                 markdownMode: () => "rendered",
                 groupExploration: () => true,
+                verbosity: () => "low",
                 legacyTurns: () => false,
                 diffWrapMode: () => "word",
                 models: () => [],

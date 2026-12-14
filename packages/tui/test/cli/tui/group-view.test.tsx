@@ -11,7 +11,7 @@ import { ThemeProvider } from "../../../src/context/theme"
 import { ACTIVITY_LIST_LIMIT, SessionGroupView } from "../../../src/routes/session/group-view"
 import { createTimelineAnchors, groupID, type AnchorTarget } from "../../../src/routes/session/anchors"
 import { context } from "../../../src/routes/session/render-context"
-import type { SessionEntry, SessionGroup } from "../../../src/routes/session/grouping/session"
+import type { SessionEntry, SessionGroup, Verbosity } from "../../../src/routes/session/grouping/session"
 import { reduceSessionRows } from "../../../src/routes/session/rows"
 import { emptyThemeSource } from "../../fixture/fixture"
 import { descendants } from "../../fixture/media"
@@ -143,16 +143,13 @@ test("retains nested expansion state and registers exact headers and parts", asy
       }),
     )
     await app.renderOnce()
-    // Collapsed, the group is one line of its thinking; open, its body is on a line of its own.
-    const opened = (frame: string) =>
-      frame.split("\n").some((line) => line.includes("Reset thought body") && !line.includes("Reset title"))
-    expect(app.captureCharFrame()).toContain("+ Reset title")
-    expect(opened(app.captureCharFrame())).toBe(false)
+    expect(app.captureCharFrame()).toContain("Thought")
+    expect(app.captureCharFrame()).not.toContain("Reset thought body")
     const thinkingID = groupID(row, 0)
     if (!thinkingID) throw new Error("Missing thinking group ID")
     setExpanded(thinkingID, true)
-    await app.waitForFrame(opened)
-    expect(app.captureCharFrame()).not.toContain("+ Reset title")
+    await app.waitForFrame((frame) => frame.includes("Reset thought body"))
+    expect(app.captureCharFrame()).toContain("Reset thought body")
   } finally {
     app.renderer.destroy()
   }
@@ -210,8 +207,6 @@ test("expanded instructions stay adjacent to their summary and each other", asyn
 
 test("a low activity group with nothing finished stays collapsed behind a status", async () => {
   const config = createTuiResolvedConfig({ animations: false })
-  // More than the group lists, so it summarizes.
-  const ids = Array.from({ length: ACTIVITY_LIST_LIMIT + 1 }, (_, index) => `shell-${index}`)
   const shell = (id: string) => ({
     type: "tool" as const,
     id,
@@ -225,16 +220,16 @@ test("a low activity group with nothing finished stays collapsed behind a status
     agent: "build",
     model: { providerID: "fixture", id: "fixture" },
     time: { created: 0 },
-    content: ids.map(shell),
+    content: [shell("one"), shell("two")],
   }
   const app = await mount({
     row: {
       type: "group",
       kind: "activity",
-      size: ids.length,
+      size: 2,
       completed: false,
       pending: [],
-      children: ids.map((partID) => ({
+      children: ["one", "two"].map((partID) => ({
         type: "entry" as const,
         size: 1,
         entry: { type: "part" as const, ref: { messageID: "a", partID } },
@@ -250,54 +245,8 @@ test("a low activity group with nothing finished stays collapsed behind a status
   try {
     app.renderer.start()
     await app.waitForFrame((frame) => frame.includes("Running command…"))
-    expect(app.captureCharFrame()).not.toContain("Shell shell-0")
-  } finally {
-    app.renderer.destroy()
-  }
-})
-
-test("a low activity group of few items lists them without a summary", async () => {
-  const config = createTuiResolvedConfig({ animations: false })
-  const ids = ["one", "two"]
-  const message: SessionMessageAssistant = {
-    id: "a",
-    type: "assistant",
-    agent: "build",
-    model: { providerID: "fixture", id: "fixture" },
-    time: { created: 0, completed: 2 },
-    content: ids.map((id) => ({
-      type: "tool" as const,
-      id,
-      name: "shell",
-      time: { created: 0, completed: 2 },
-      state: { status: "completed" as const, input: {}, content: [{ type: "text" as const, text: "done" }] },
-    })),
-  }
-  const app = await mount({
-    row: {
-      type: "group",
-      kind: "activity",
-      size: ids.length,
-      completed: true,
-      pending: [],
-      children: ids.map((partID) => ({
-        type: "entry" as const,
-        size: 1,
-        entry: { type: "part" as const, ref: { messageID: "a", partID } },
-      })),
-    },
-    anchors: createTimelineAnchors(),
-    config,
-    expanded: () => false,
-    setExpanded: () => {},
-    message: () => message,
-    entry: (entry) => <text>{entry.type === "part" ? `Shell ${entry.ref.partID}` : ""}</text>,
-  })
-  try {
-    app.renderer.start()
-    await app.waitForFrame((frame) => frame.includes("Shell two"))
-    expect(app.captureCharFrame()).toContain("Shell one")
-    expect(app.captureCharFrame()).not.toContain("2 commands")
+    expect(app.captureCharFrame()).not.toContain("Shell one")
+    expect(app.captureCharFrame()).not.toContain("Shell two")
   } finally {
     app.renderer.destroy()
   }
@@ -307,34 +256,29 @@ test("failed low activity uses a disclosure icon and keeps details expandable", 
   const config = createTuiResolvedConfig({ animations: false })
   const anchors = createTimelineAnchors()
   const [expanded, setExpanded] = createStore<Record<string, boolean>>({})
-  // More than the group lists, so it summarizes.
-  const ids = Array.from({ length: ACTIVITY_LIST_LIMIT + 1 }, (_, index) => `failed-shell-${index}`)
-  const label = `${ids.length} commands`
   const message: SessionMessageAssistant = {
     id: "a",
     type: "assistant",
     agent: "build",
     model: { providerID: "fixture", id: "fixture" },
     time: { created: 0, completed: 2 },
-    content: ids.map((id) => ({
-      type: "tool" as const,
-      id,
-      name: "shell",
-      time: { created: 0, completed: 2 },
-      state: { status: "error" as const, input: {}, error: { type: "Fixture", message: "command failed" } },
-    })),
+    content: [
+      {
+        type: "tool",
+        id: "failed-shell",
+        name: "shell",
+        time: { created: 0, completed: 2 },
+        state: { status: "error", input: {}, error: { type: "Fixture", message: "command failed" } },
+      },
+    ],
   }
   const row: SessionGroup = {
     type: "group",
     kind: "activity",
-    size: ids.length,
+    size: 1,
     completed: true,
     pending: [],
-    children: ids.map((partID) => ({
-      type: "entry" as const,
-      size: 1,
-      entry: { type: "part" as const, ref: { messageID: "a", partID } },
-    })),
+    children: [{ type: "entry", size: 1, entry: { type: "part", ref: { messageID: "a", partID: "failed-shell" } } }],
   }
   const app = await mount({
     row,
@@ -347,12 +291,12 @@ test("failed low activity uses a disclosure icon and keeps details expandable", 
   })
   try {
     app.renderer.start()
-    await app.waitForFrame((frame) => frame.includes(label))
-    expect(app.captureCharFrame()).toContain(`+ ${label}`)
+    await app.waitForFrame((frame) => frame.includes("1 command"))
+    expect(app.captureCharFrame()).toContain("+ 1 command")
     expect(app.captureCharFrame()).not.toContain("command failed")
     await app.mockMouse.click(4, anchors.get({ type: "group", groupID: groupID(row, 0)! })?.node.y ?? -1)
     await app.renderOnce()
-    expect(app.captureCharFrame()).toContain(`− ${label}`)
+    expect(app.captureCharFrame()).toContain("− 1 command")
     expect(app.captureCharFrame()).toContain("command failed")
   } finally {
     app.renderer.destroy()
@@ -368,7 +312,7 @@ test("each tool's media shows once, in its group's strip or under the tool, howe
   })
   await FastCheck.assert(
     FastCheck.asyncProperty(
-      FastCheck.array(tool, { minLength: 1, maxLength: ACTIVITY_LIST_LIMIT + 4 }),
+      FastCheck.array(tool, { minLength: 1, maxLength: 6 }),
       FastCheck.boolean(),
       FastCheck.func(FastCheck.boolean()),
       async (tools, rich, expanded) => {
@@ -402,13 +346,8 @@ test("each tool's media shows once, in its group's strip or under the tool, howe
           strips()
             .flatMap((node) => node.plainText.trim().split(" ").slice(2))
             .toSorted()
-        // A group of few items lists them as an expanded one shows them.
-        const listed = row.children.length <= ACTIVITY_LIST_LIMIT
-        const hidden = !rich && !listed && !expanded(groupID(row, 0)!, row.kind)
-        const expected = tools
-          .map((_, index) => `a/t${index}`)
-          .filter((ref) => !hidden || pending.includes(ref))
-          .toSorted()
+        const hidden = !rich && !expanded(groupID(row, 0)!, row.kind)
+        const expected = tools.map((_, index) => `a/t${index}`).filter((ref) => !hidden || pending.includes(ref))
         try {
           await app.renderOnce()
           expect(shown()).toEqual(expected)
@@ -426,8 +365,144 @@ test("each tool's media shows once, in its group's strip or under the tool, howe
     ),
     { numRuns: 20 },
   )
-  // Groups run past the most an activity group lists, so each of the runs renders more rows.
-}, 20000)
+})
+
+const shells = (ids: readonly string[]): SessionMessageAssistant => ({
+  id: "a",
+  type: "assistant",
+  agent: "build",
+  model: { providerID: "fixture", id: "fixture" },
+  time: { created: 0, completed: 2 },
+  content: ids.map((id) => ({
+    type: "tool" as const,
+    id,
+    name: "shell",
+    time: { created: 0, completed: 2 },
+    state: { status: "completed" as const, input: {}, content: [{ type: "text" as const, text: "done" }] },
+  })),
+})
+
+const activity = (ids: readonly string[]): SessionGroup => ({
+  type: "group",
+  kind: "activity",
+  size: ids.length,
+  completed: true,
+  pending: [],
+  children: ids.map((partID) => ({
+    type: "entry" as const,
+    size: 1,
+    entry: { type: "part" as const, ref: { messageID: "a", partID } },
+  })),
+})
+
+test("compact verbosity lists a short activity run and summarizes a long one", async () => {
+  const config = createTuiResolvedConfig({ animations: false })
+  const render = async (ids: readonly string[]) => {
+    const message = shells(ids)
+    return mount({
+      row: activity(ids),
+      anchors: createTimelineAnchors(),
+      config,
+      expanded: () => false,
+      setExpanded: () => {},
+      message: () => message,
+      entry: (entry) => <text>{entry.type === "part" ? `Shell ${entry.ref.partID}` : ""}</text>,
+      verbosity: "compact",
+    })
+  }
+  const short = await render(["one", "two"])
+  try {
+    short.renderer.start()
+    await short.waitForFrame((frame) => frame.includes("Shell two"))
+    expect(short.captureCharFrame()).toContain("Shell one")
+    expect(short.captureCharFrame()).not.toContain("2 commands")
+  } finally {
+    short.renderer.destroy()
+  }
+  const ids = Array.from({ length: ACTIVITY_LIST_LIMIT + 1 }, (_, index) => `shell-${index}`)
+  const long = await render(ids)
+  try {
+    long.renderer.start()
+    await long.waitForFrame((frame) => frame.includes(`+ ${ids.length} commands`))
+    expect(long.captureCharFrame()).not.toContain("Shell shell-0")
+  } finally {
+    long.renderer.destroy()
+  }
+})
+
+function thoughtGroup(text: string) {
+  const message: SessionMessageAssistant = {
+    id: "a",
+    type: "assistant",
+    agent: "build",
+    model: { providerID: "fixture", id: "fixture" },
+    time: { created: 0, completed: 2 },
+    content: [{ type: "reasoning", text, time: { created: 0, completed: 2 } }],
+  }
+  const row: SessionGroup = {
+    type: "group",
+    kind: "reasoning",
+    size: 1,
+    completed: true,
+    children: [{ type: "entry", size: 1, entry: { type: "part", ref: { messageID: "a", partID: "reasoning:0" } } }],
+  }
+  return { message, row }
+}
+
+test("a compact thought collapses to one line of its thinking and opens without a header", async () => {
+  addDefaultParsers(parsers.parsers)
+  const { message, row } = thoughtGroup(
+    "**Plan title**\n\nPlan body that is far too long to fit on a single line of this narrow test frame",
+  )
+  const [expanded, setExpanded] = createStore<Record<string, boolean>>({})
+  const app = await mount({
+    row,
+    anchors: createTimelineAnchors(),
+    config: createTuiResolvedConfig({ animations: false }),
+    expanded: (id) => expanded[id] ?? false,
+    setExpanded: (id, value) => setExpanded(id, value),
+    message: () => message,
+    entry: () => <text />,
+    verbosity: "compact",
+  })
+  // Open, the body is on a line of its own, below its title.
+  const opened = (frame: string) =>
+    frame.split("\n").some((line) => line.includes("Plan body") && !line.includes("Plan title"))
+  try {
+    app.renderer.start()
+    await app.waitForFrame((frame) => frame.includes("+ Plan title Plan body"))
+    expect(app.captureCharFrame()).toContain("…")
+    expect(app.captureCharFrame()).not.toContain("Thought")
+    setExpanded(groupID(row, 0)!, true)
+    await app.waitForFrame(opened)
+    expect(app.captureCharFrame()).not.toContain("+ Plan title")
+    expect(app.captureCharFrame()).not.toContain("Thought")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a compact thought that fits a line shows open", async () => {
+  addDefaultParsers(parsers.parsers)
+  const { message, row } = thoughtGroup("Short thought")
+  const app = await mount({
+    row,
+    anchors: createTimelineAnchors(),
+    config: createTuiResolvedConfig({ animations: false }),
+    expanded: () => false,
+    setExpanded: () => {},
+    message: () => message,
+    entry: () => <text />,
+    verbosity: "compact",
+  })
+  try {
+    app.renderer.start()
+    await app.waitForFrame((frame) => frame.includes("Short thought"))
+    expect(app.captureCharFrame()).not.toContain("+ Short thought")
+  } finally {
+    app.renderer.destroy()
+  }
+})
 
 function mount(input: {
   row: SessionGroup
@@ -437,6 +512,7 @@ function mount(input: {
   setExpanded: (id: string, value: boolean) => void
   message: (id: string) => SessionMessageInfo | undefined
   entry: (entry: SessionEntry, images?: boolean) => JSX.Element
+  verbosity?: Verbosity
 }) {
   return testRender(
     () => (
@@ -456,6 +532,7 @@ function mount(input: {
                 thinkingMode: () => "hide",
                 markdownMode: () => "rendered",
                 groupExploration: () => true,
+                verbosity: () => input.verbosity ?? "low",
                 legacyTurns: () => false,
                 diffWrapMode: () => "word",
                 models: () => [],

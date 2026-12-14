@@ -1560,7 +1560,7 @@ export function Session(props: {
       id: "session.verbosity.cycle",
       group: "Session",
       run: () => {
-        const levels = ["low", "medium", "high"] as const
+        const levels = ["low", "compact", "medium", "high"] as const
         const next = levels[(levels.indexOf(verbosity()) + 1) % levels.length]
         void configState
           .update((draft) => {
@@ -1877,6 +1877,7 @@ export function Session(props: {
         thinkingMode,
         markdownMode,
         groupExploration,
+        verbosity,
         diffWrapMode,
         models,
         messageIndex: (messageID) => messageIndexes().get(messageID),
