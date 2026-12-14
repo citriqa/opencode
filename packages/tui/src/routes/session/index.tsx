@@ -3353,9 +3353,10 @@ function BlockTool(props: BlockToolProps) {
       }}
     >
       <Show when={hasHead()}>
+        {/* On its own background a head needs no padding rows to stand apart from the body. */}
         <box
-          paddingTop={1}
-          paddingBottom={1}
+          paddingTop={collapse ? 0 : 1}
+          paddingBottom={collapse ? 0 : 1}
           paddingLeft={2}
           paddingRight={2}
           backgroundColor={
