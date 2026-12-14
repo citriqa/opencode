@@ -93,8 +93,8 @@ export const settings: Setting[] = [
     category: "Session",
     path: ["session", "thinking"],
     description: "Whether model thinking is shown in the chat",
-    default: "hide",
-    values: ["hide", "show"],
+    default: "auto",
+    values: ["auto", "hide", "show"],
     keywords: ["reasoning", "chain of thought"],
   },
   {
@@ -120,8 +120,8 @@ export const settings: Setting[] = [
     category: "Session",
     path: ["session", "verbosity"],
     description: "How much tool activity is shown in the chat",
-    default: "low",
-    values: ["low", "medium", "high"],
+    default: "compact",
+    values: ["low", "compact", "medium", "high"],
     keywords: ["detail", "activity", "summary", "transcript"],
   },
   {

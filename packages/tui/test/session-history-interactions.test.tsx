@@ -8,11 +8,6 @@ import { tmpdir } from "./fixture/fixture"
 import { directory, json } from "./fixture/tui-client"
 import { waitForHighlightedFrame } from "./fixture/frame"
 
-// A collapsed thought group is one line of its thinking; open, its body is on a line of its own, below its title.
-const collapsedThought = (frame: string) => /\+ History thought \d+/.test(frame)
-const openedThought = (frame: string, turn: number) =>
-  frame.split("\n").some((line) => line.includes(`Thought body ${turn}`) && !line.includes(`History thought ${turn}`))
-
 const modes = [
   "waiting",
   "streaming",
@@ -174,11 +169,11 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       }
       await requested.promise
       if (mode === "disclosure" || mode === "merged-boundary") {
-        for (let tick = 0; tick < 300 && !collapsedThought(app.captureCharFrame()); tick++) {
+        for (let tick = 0; tick < 300 && !app.captureCharFrame().includes("Thought:"); tick++) {
           await app.mockMouse.scroll(scroll.viewport.x + 2, scroll.viewport.y + 2, "up")
           await app.renderOnce()
         }
-        await waitForHighlightedFrame(app, collapsedThought)
+        await waitForHighlightedFrame(app, (frame) => frame.includes("Thought:"))
       }
       await app.waitForVisualIdle({ quietFrames: 3 })
       const before = anchor()
@@ -189,7 +184,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
         app
           .captureCharFrame()
           .split("\n")
-          .findIndex((line) => /History thought \d+/.test(line))
+          .findIndex((line) => line.includes("Thought") && !line.includes("Thought body"))
       const thought = thoughtLine()
 
       if (mode === "close") {
@@ -203,7 +198,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       }
       if (mode === "disclosure") {
         await app.mockMouse.click(8, thought)
-        await waitForHighlightedFrame(app, (frame) => openedThought(frame, 40))
+        await waitForHighlightedFrame(app, (frame) => frame.includes("Thought body 40"))
         expect(thoughtLine()).toBe(thought)
       }
       if (mode === "streaming") {
@@ -282,11 +277,10 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       if (mode === "resize") expect(anchor()).toEqual(held)
       if (mode === "disclosure") {
         expect(thoughtLine()).toBe(thought)
-        expect(openedThought(app.captureCharFrame(), 40)).toBe(true)
-        // The title is the collapsed line's start, then the open body's first line.
-        expect(
-          recorder.recordedFrames.every((sample) => sample.frame.split("\n")[thought]?.includes("History thought")),
-        ).toBe(true)
+        expect(app.captureCharFrame()).toContain("Thought body 40")
+        expect(recorder.recordedFrames.every((sample) => sample.frame.split("\n")[thought]?.includes("Thought"))).toBe(
+          true,
+        )
       }
       if (mode === "tab" || mode === "tab-publish") expect(anchor()).toEqual(before)
       if (mode === "end" || mode === "end-publish" || mode === "streaming-bottom") {

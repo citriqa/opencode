@@ -7,7 +7,7 @@ import type { ThinkingMode } from "../../context/thinking"
 import type { MediaItem } from "../../component/media/model"
 import type { createTimelineAnchors } from "./anchors"
 import type { FindMatch, FindPart } from "./find"
-import type { GroupKind } from "./grouping/session"
+import type { GroupKind, Verbosity } from "./grouping/session"
 
 export type PendingAction = "steer" | "queue" | "cancel"
 
@@ -36,6 +36,7 @@ export const context = createContext<{
   thinkingMode: () => ThinkingMode
   markdownMode: () => "source" | "rendered"
   groupExploration: () => boolean
+  verbosity: () => Verbosity
   diffWrapMode: () => "word" | "none"
   models: () => ModelInfo[]
   messageIndex: (messageID: string) => number | undefined
