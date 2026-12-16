@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { contextUsage, formatContextUsage } from "../../util/session"
 import { useTerminalDimensions } from "../../util/terminal-dimensions"
 import { TextAttributes } from "@opentui/core"
@@ -44,15 +44,15 @@ export function PromptFooter(props: {
     )
     const totalCost = props.context.data.session.cost(props.sessionID)
     const subagentCost = session.parentID ? 0 : Math.max(0, totalCost - (session.cost ?? 0))
-    const core = [
-      usage ? formatContextUsage(usage.tokens, usage.percent) : undefined,
-      totalCost > 0 ? money.format(totalCost) : undefined,
-    ].filter((item): item is string => Boolean(item))
+    const fill = usage ? formatContextUsage(usage.tokens, usage.percent) : undefined
+    const core = [fill, totalCost > 0 ? money.format(totalCost) : undefined].filter((item): item is string =>
+      Boolean(item),
+    )
     const extras = [
       usage?.cacheHitPercent !== undefined && !usage.coldStart ? `${usage.cacheHitPercent}% cache` : undefined,
       subagentCost > 0 ? `${money.format(subagentCost)} sub` : undefined,
     ].filter((item): item is string => Boolean(item))
-    return { core, extras }
+    return { fill, core, extras }
   })
   const live = createMemo(() =>
     [scripts(), images(), videos(), subagents(), shells()].filter((item): item is string => Boolean(item)),
@@ -110,7 +110,15 @@ export function PromptFooter(props: {
               <Show when={props.showDetails && layout().usage.length > 0}>
                 <text fg={props.context.theme.text.muted} wrapMode="none" flexShrink={0}>
                   <Show when={live().length > 0 || goal()}> · </Show>
-                  {layout().usage.join(" · ")}
+                  <For each={layout().usage}>
+                    {(item, index) => (
+                      <>
+                        {index() > 0 ? " · " : ""}
+                        {/* The context fill stands out from the rest of the footer. */}
+                        <span style={item === status().fill ? { fg: props.context.theme.text.base } : {}}>{item}</span>
+                      </>
+                    )}
+                  </For>
                 </text>
               </Show>
             </box>
