@@ -31,21 +31,23 @@ export function PromptFooter(props: {
   const scripts = createMemo(() => label(counts().scripts, "script"))
   const subagents = createMemo(() => label(counts().subagents, "subagent"))
   const shells = createMemo(() => label(counts().shells, "shell"))
-  const status = createMemo(() => {
-    if (!props.sessionID) return []
+  const fill = createMemo(() => {
+    if (!props.sessionID) return undefined
     const session = props.context.data.session.get(props.sessionID)
-    if (!session) return []
+    if (!session) return undefined
     const usage = contextUsage(
       props.context.data.session.message.list(props.sessionID),
       props.context.data.location.model.list(session.location),
       session.revert?.messageID,
     )
-    const cost = props.context.data.session.cost(props.sessionID)
-    return [
-      usage ? formatContextUsage(usage.tokens, usage.percent) : undefined,
-      cost > 0 ? money.format(cost) : undefined,
-    ].filter((item): item is string => Boolean(item))
+    return usage ? formatContextUsage(usage.tokens, usage.percent) : undefined
   })
+  const cost = createMemo(() => {
+    if (!props.sessionID || !props.context.data.session.get(props.sessionID)) return undefined
+    const total = props.context.data.session.cost(props.sessionID)
+    return total > 0 ? money.format(total) : undefined
+  })
+  const status = createMemo(() => [fill(), cost()].filter((item): item is string => Boolean(item)))
   const live = createMemo(() => [scripts(), subagents(), shells()].filter((item): item is string => Boolean(item)))
   const goal = createGoal(props.context, () => props.sessionID)
   // Prompt hints read as disabled while the session does not own input, e.g. while a side panel is focused.
@@ -97,7 +99,10 @@ export function PromptFooter(props: {
               <Show when={props.showDetails && layout().usage && status().length > 0}>
                 <text fg={props.context.theme.text.muted} wrapMode="none" flexShrink={0}>
                   <Show when={live().length > 0 || goal()}> · </Show>
-                  {status().join(" · ")}
+                  {/* The context fill stands out from the rest of the footer. */}
+                  <span style={{ fg: props.context.theme.text.base }}>{fill()}</span>
+                  {fill() && cost() ? " · " : ""}
+                  {cost()}
                 </text>
               </Show>
             </box>
