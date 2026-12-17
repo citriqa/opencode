@@ -16,7 +16,7 @@ function assistant() {
 
 describe("terminal errors", () => {
   test("a recorded failed turn ends in an error after its text, without a finish", () => {
-    const convert = ConvertClaudeStream.make([])
+    const convert = ConvertClaudeStream.make([], () => {})
     const parts: LanguageModelV3StreamPart[] = []
     for (const line of Recorder.load("text-cancel")) {
       if (line.from !== "claude" || line.message.type === "control_response") continue
@@ -29,7 +29,7 @@ describe("terminal errors", () => {
   })
 
   test("a recorded API error is an error, not answer text", () => {
-    const convert = ConvertClaudeStream.make([])
+    const convert = ConvertClaudeStream.make([], () => {})
     expect(convert(assistant())).toEqual([])
     const parts = convert(Recorder.result("api-error"))
     expect(parts).toEqual([{ type: "error", error: expect.any(Error) }])
@@ -43,7 +43,7 @@ describe("terminal errors", () => {
       session_id: crypto.randomUUID(),
       rate_limit_info: { status: "rejected", rateLimitType: "seven_day_sonnet", resetsAt: 1792800000 },
     } satisfies SDKRateLimitEvent
-    const convert = ConvertClaudeStream.make([])
+    const convert = ConvertClaudeStream.make([], () => {})
     expect(convert(info)).toEqual([])
     expect(convert({ ...assistant(), error: "rate_limit" } as const)).toEqual([])
     const failed = {
@@ -56,11 +56,11 @@ describe("terminal errors", () => {
     if (parts[0]?.type !== "error") throw new Error("Expected a limit error")
     expect(String(parts[0].error)).toContain(new Date(info.rate_limit_info.resetsAt * 1000).toLocaleTimeString())
     for (const status of ["allowed", "allowed_warning", "rejected"] as const) {
-      const successful = ConvertClaudeStream.make([])
+      const successful = ConvertClaudeStream.make([], () => {})
       successful({ ...info, rate_limit_info: { ...info.rate_limit_info, status, overageStatus: "allowed" } } as const)
       expect(successful(Recorder.result("text")).at(-1)?.type).toBe("finish")
     }
-    const recovered = ConvertClaudeStream.make([])
+    const recovered = ConvertClaudeStream.make([], () => {})
     recovered(info)
     recovered({ ...info, rate_limit_info: { status: "allowed", overageStatus: "rejected" } } as const)
     const later = recovered({ ...failed, api_error_status: 429 })
@@ -72,7 +72,7 @@ describe("terminal errors", () => {
 
   test("a spent plan is a quota error that carries the wait until its window resets", () => {
     const spent = (input: { resetsAt?: number; assistantError: boolean; result: string }) => {
-      const convert = ConvertClaudeStream.make([])
+      const convert = ConvertClaudeStream.make([], () => {})
       if (input.resetsAt !== undefined)
         convert({
           type: "rate_limit_event",
@@ -117,7 +117,7 @@ describe("terminal errors", () => {
   })
   test("empty successes after API retries report the terminal HTTP status", () => {
     for (const status of [500, 529]) {
-      const convert = ConvertClaudeStream.make([])
+      const convert = ConvertClaudeStream.make([], () => {})
       const result = {
         ...Recorder.result("text"),
         subtype: "success",
@@ -138,6 +138,6 @@ describe("terminal errors", () => {
       is_error: false,
       api_error_status: null,
     } as const
-    expect(ConvertClaudeStream.make([])(empty).at(-1)?.type).toBe("finish")
+    expect(ConvertClaudeStream.make([], () => {})(empty).at(-1)?.type).toBe("finish")
   })
 })

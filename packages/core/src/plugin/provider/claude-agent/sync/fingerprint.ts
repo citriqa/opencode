@@ -2,6 +2,7 @@ export * as Fingerprint from "./fingerprint.js"
 
 import { createHash } from "node:crypto"
 import type { LanguageModelV3Message, LanguageModelV3Prompt } from "@ai-sdk/provider"
+import { ConvertClaudeStream } from "../language-model/convert-claude-stream.js"
 
 export interface Group {
   readonly hash: string
@@ -33,6 +34,8 @@ function visible(message: Exclude<LanguageModelV3Message, { role: "system" }>) {
   let text = ""
   for (const part of message.content) {
     if (part.type === "reasoning") continue
+    // opencode's own notice, which Claude never wrote, so the recorded reply lacks it.
+    if (part.type === "text" && part.text === ConvertClaudeStream.NOTICE) continue
     if (part.type === "text") {
       text += part.text
       continue
