@@ -15,6 +15,7 @@ import { ClaudeSystemPrompt } from "./system-prompt.js"
 
 export interface Dependencies {
   readonly run: (request: ClaudeSessions.Request, signal: AbortSignal) => Promise<void>
+  readonly warn: ConvertClaudeStream.Warn
 }
 
 export class Model implements LanguageModelV3 {
@@ -55,7 +56,7 @@ export class Model implements LanguageModelV3 {
     const sourceID = primary ? headers[RequestKind.FORK_HEADER] : branch ? session : undefined
     // Branches offer the chat's tools and system prompt so Claude reuses the chat's prompt cache.
     const offered = primary || branch ? tools : []
-    const convert = ConvertClaudeStream.make(offered)
+    const convert = ConvertClaudeStream.make(offered, this.dependencies.warn)
     // Titles are standalone tasks, so OpenCode's system prompt replaces Claude Code's.
     const system =
       primary || branch ? ClaudeSystemPrompt.make(agent, instructions) : ClaudeSystemPrompt.utility(options.prompt)

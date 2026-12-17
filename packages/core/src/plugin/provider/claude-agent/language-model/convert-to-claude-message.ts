@@ -3,6 +3,7 @@ export * as ConvertToClaudeMessage from "./convert-to-claude-message.js"
 import type { LanguageModelV3FilePart, LanguageModelV3Prompt } from "@ai-sdk/provider"
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk"
 import { Fingerprint } from "../sync/fingerprint.js"
+import { ConvertClaudeStream } from "./convert-claude-stream.js"
 
 export type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number]
 
@@ -17,6 +18,8 @@ export function content(prompt: LanguageModelV3Prompt): ContentBlock[] {
     if (history) blocks.push({ type: "text", text: `<${role}>` })
     for (const part of message.content) {
       if (part.type === "text") {
+        // opencode's notice to the user, not something Claude said.
+        if (part.text === ConvertClaudeStream.NOTICE) continue
         blocks.push({ type: "text", text: part.text })
         continue
       }
