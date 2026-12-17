@@ -17,6 +17,7 @@ import { SessionRecord } from "../sync/record.js"
 import { Checkpoints } from "../sync/checkpoints.js"
 import { SyncDecision } from "../sync/decide.js"
 import { CatchUp } from "../sync/catch-up.js"
+import { ConvertClaudeStream } from "../language-model/convert-claude-stream.js"
 import { ConvertToClaudeMessage } from "../language-model/convert-to-claude-message.js"
 import { PendingTools } from "../tools/pending.js"
 import { ToolNames } from "../tools/names.js"
@@ -264,9 +265,13 @@ export function registry() {
         ) {
           seen.add(message.uuid)
           messageID = message.uuid
-          for (const part of message.message.content) {
-            if (part.type === "text") {
-              reply.push({ type: "text", text: part.text })
+          const content = message.message.content
+          for (let index = 0; index < content.length; index++) {
+            const part = content[index]!
+            // Includes progress updates, which OpenCode stores as text: the record must match its history.
+            const text = ConvertClaudeStream.replyText(message.message, index)
+            if (text !== undefined) {
+              reply.push({ type: "text", text })
               continue
             }
             if (part.type !== "tool_use") continue

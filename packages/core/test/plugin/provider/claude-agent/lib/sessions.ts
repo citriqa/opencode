@@ -63,7 +63,7 @@ const build = Effect.fn(function* (
   const context = yield* Effect.context<never>()
   return new ClaudeAgentLanguageModel.Model(
     "haiku",
-    { run: (request, signal) => Effect.runPromiseWith(context)(run(request), { signal }) },
+    { run: (request, signal) => Effect.runPromiseWith(context)(run(request), { signal }), warn: () => {} },
     ClaudeQueryOptions.connectionEnv({ settings }),
   )
 })
