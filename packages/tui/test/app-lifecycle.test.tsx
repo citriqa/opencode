@@ -910,6 +910,10 @@ test("keeps assistant footer metrics current after prepend, refresh, and revert"
   )
   expect(initial).toContain("Current input")
   expect(initial).toContain("4.0s \u00b7 40.0 tok/s")
+  // The turn completed in 1970, not today, so the footer carries the date with the time.
+  expect(initial).toContain(
+    `40.0 tok/s \u00b7 ${new Date(5000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}`,
+  )
   expect(initial).not.toContain("ttft")
   expect(initial).not.toContain("Prepended input")
 
