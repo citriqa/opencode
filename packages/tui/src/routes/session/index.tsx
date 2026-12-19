@@ -3580,6 +3580,7 @@ function ShellDisplay(props: {
   const limitedInput = createMemo(() => (expanded() ? input() : collapsed().input))
   const limitedOutput = createMemo(() => (expanded() ? output() : collapsed().output))
   const hiddenCommandLines = createMemo(() => (expanded() ? 0 : collapsed().hiddenCommandLines))
+  const [moreHovered, setMoreHovered] = createSignal(false)
   const expandable = createMemo(() => Boolean(props.shellID) || collapsed().overflow)
   const toggle = () => {
     const next = !expanded()
@@ -3634,10 +3635,14 @@ function ShellDisplay(props: {
       {/* One column: the body's gap would put a blank line between the hidden-lines line and the output. */}
       <Show when={props.command && (hiddenCommandLines() > 0 || limitedOutput())}>
         <box>
+          {/* Told apart from the muted output by the info colour of the transcript's notes (secondary action text is
+              muted until hovered) and by naming the command, and indented past the "$ " or spinner of its first line. */}
           <Show when={hiddenCommandLines() > 0}>
-            <text fg={theme.text.muted}>
-              +{hiddenCommandLines()} more {hiddenCommandLines() === 1 ? "line" : "lines"}
-            </text>
+            <box paddingLeft={2} onMouseOver={() => setMoreHovered(true)} onMouseOut={() => setMoreHovered(false)}>
+              <text fg={moreHovered() ? theme.text.base : theme.text.feedback.info.base}>
+                +{hiddenCommandLines()} more command {hiddenCommandLines() === 1 ? "line" : "lines"}
+              </text>
+            </box>
           </Show>
           <Show when={limitedOutput()}>
             <text fg={theme.text.muted}>{limitedOutput()}</text>
