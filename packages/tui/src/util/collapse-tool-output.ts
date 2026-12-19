@@ -28,25 +28,28 @@ export type ShellLayout = {
   readonly gapLines: number
   // Whether the command gets every line the output leaves, instead of a two-line preview.
   readonly fillCommand: boolean
+  // Whether a cut command is followed by a line that counts its hidden lines, which takes one of the command's.
+  readonly hiddenCommandLine: boolean
 }
 
 const SHELL_COMMAND_PREVIEW_LINES = 2
 
 // A longer command is cut to two lines; with `fillCommand` only to the lines the output leaves, if that is more.
-// The output gets the lines the command does not use. `commandLines` is the most lines the command was given.
+// The output gets the lines the command does not use. `commandLines` is the most lines the command was given,
+// `hiddenCommandLines` how many of its lines a cut hid when the layout counts them, otherwise 0.
 export function collapseShellOutput(
   input: string,
   output: string,
   maxLines: number,
   maxChars: number,
-  layout: ShellLayout = { gapLines: 1, fillCommand: false },
+  layout: ShellLayout = { gapLines: 1, fillCommand: false, hiddenCommandLine: false },
 ) {
   const lineChars = Math.max(1, Math.floor(maxChars / Math.max(1, maxLines)))
   const outputLines = output
     ? output.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(Array.from(line).length / lineChars)), 0)
     : 0
   const left = maxLines - outputLines - (output ? layout.gapLines : 0)
-  const commandLines = Math.min(
+  const available = Math.min(
     maxLines,
     layout.fillCommand ? Math.max(SHELL_COMMAND_PREVIEW_LINES, left) : SHELL_COMMAND_PREVIEW_LINES,
   )
@@ -56,14 +59,24 @@ export function collapseShellOutput(
       input,
       output: collapsed.overflow ? collapseTail(output, maxLines, maxChars) : output,
       overflow: collapsed.overflow,
-      commandLines,
+      commandLines: available,
+      hiddenCommandLines: 0,
     }
   }
 
-  const command = collapseShellCommand(input, commandLines, lineChars)
-  if (!output) return { input: command.output, output, overflow: command.overflow, commandLines }
+  const whole = collapseShellCommand(input, available, lineChars)
+  // The hidden-lines line takes one of the command's lines, but never cuts it below the two-line preview.
+  const commandLines =
+    whole.overflow && layout.hiddenCommandLine ? Math.max(SHELL_COMMAND_PREVIEW_LINES, available - 1) : available
+  const command = commandLines === available ? whole : collapseShellCommand(input, commandLines, lineChars)
+  const hiddenCommandLines =
+    command.overflow && layout.hiddenCommandLine
+      ? collapseShellCommand(input, Number.POSITIVE_INFINITY, lineChars).lines - command.lines
+      : 0
+  const shownLines = command.lines + (hiddenCommandLines > 0 ? 1 : 0)
+  if (!output) return { input: command.output, output, overflow: command.overflow, commandLines, hiddenCommandLines }
 
-  const lines = Math.max(1, maxLines - command.lines - layout.gapLines)
+  const lines = Math.max(1, maxLines - shownLines - layout.gapLines)
   const chars = Math.max(1, maxChars - Array.from(command.output).length - layout.gapLines - 1)
   const collapsed = collapseToolOutput(output, lines, chars)
   return {
@@ -71,6 +84,7 @@ export function collapseShellOutput(
     output: collapsed.overflow ? collapseTail(output, lines, chars) : output,
     overflow: command.overflow || collapsed.overflow,
     commandLines,
+    hiddenCommandLines,
   }
 }
 

@@ -3567,14 +3567,19 @@ function ShellDisplay(props: {
   const maxLines = 10
   // A block opened from a one-line row needs no two-line command preview: the row is that preview, and the block is
   // opened to read the command, so the command gets the lines its output leaves. Its head has no padding row
-  // (BlockTool), so no blank line separates the command from the output.
-  const layout = useContext(CompactToolCollapse) ? { gapLines: 0, fillCommand: true } : undefined
+  // (BlockTool), so no blank line separates the command from the output. A click on the head collapses the block to
+  // its row, so a cut command gets a line below it, which counts the hidden lines and, like the rest of the body,
+  // expands the block when clicked: a command without output would otherwise have nothing to click.
+  const layout = useContext(CompactToolCollapse)
+    ? { gapLines: 0, fillCommand: true, hiddenCommandLine: true }
+    : undefined
   const maxChars = createMemo(() => maxLines * Math.max(20, ctx.width - 8 - (isRunning() ? 2 : 0)))
   const prefix = createMemo(() => (workdir() && workdir() !== "." ? `cd ${workdir()} && ` : ""))
   const input = createMemo(() => (props.command ? `${isRunning() ? "" : "$ "}${prefix()}${props.command}` : ""))
   const collapsed = createMemo(() => collapseShellOutput(input(), output(), maxLines, maxChars(), layout))
   const limitedInput = createMemo(() => (expanded() ? input() : collapsed().input))
   const limitedOutput = createMemo(() => (expanded() ? output() : collapsed().output))
+  const hiddenCommandLines = createMemo(() => (expanded() ? 0 : collapsed().hiddenCommandLines))
   const expandable = createMemo(() => Boolean(props.shellID) || collapsed().overflow)
   const toggle = () => {
     const next = !expanded()
@@ -3626,8 +3631,18 @@ function ShellDisplay(props: {
         </Show>
       }
     >
-      <Show when={props.command && limitedOutput()}>
-        <text fg={theme.text.muted}>{limitedOutput()}</text>
+      {/* One column: the body's gap would put a blank line between the hidden-lines line and the output. */}
+      <Show when={props.command && (hiddenCommandLines() > 0 || limitedOutput())}>
+        <box>
+          <Show when={hiddenCommandLines() > 0}>
+            <text fg={theme.text.muted}>
+              +{hiddenCommandLines()} more {hiddenCommandLines() === 1 ? "line" : "lines"}
+            </text>
+          </Show>
+          <Show when={limitedOutput()}>
+            <text fg={theme.text.muted}>{limitedOutput()}</text>
+          </Show>
+        </box>
       </Show>
       <Show when={props.background}>
         <StatusBadge raised>Background</StatusBadge>
