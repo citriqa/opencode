@@ -2373,10 +2373,22 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
           <Show when={interrupted()}>
             <span style={{ fg: theme.text.muted }}> · interrupted</span>
           </Show>
+          <Show when={props.message.time.completed}>
+            {(completed) => <span style={{ fg: theme.text.muted }}> · {footerTimestamp(completed())}</span>}
+          </Show>
         </text>
       </box>
     </>
   )
+}
+
+// A bare time is ambiguous once a session spans days, so earlier days carry the
+// date. Locale.datetime is not used: its " · " separator would read as two
+// separate footer items.
+function footerTimestamp(at: number) {
+  const date = new Date(at)
+  if (date.toDateString() === new Date().toDateString()) return Locale.time(at)
+  return date.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
 }
 
 function SessionSwitchMessageV2(props: { message: SessionMessageInfo }) {
