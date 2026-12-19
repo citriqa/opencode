@@ -23,28 +23,54 @@ export function collapseToolOutput(output: string, maxLines: number, maxChars: n
   return { output: preview, overflow: true }
 }
 
-export function collapseShellOutput(input: string, output: string, maxLines: number, maxChars: number) {
+export type ShellLayout = {
+  // Blank lines between the command and the output.
+  readonly gapLines: number
+  // Whether the command gets every line the output leaves, instead of a two-line preview.
+  readonly fillCommand: boolean
+}
+
+const SHELL_COMMAND_PREVIEW_LINES = 2
+
+// A longer command is cut to two lines; with `fillCommand` only to the lines the output leaves, if that is more.
+// The output gets the lines the command does not use. `commandLines` is the most lines the command was given.
+export function collapseShellOutput(
+  input: string,
+  output: string,
+  maxLines: number,
+  maxChars: number,
+  layout: ShellLayout = { gapLines: 1, fillCommand: false },
+) {
+  const lineChars = Math.max(1, Math.floor(maxChars / Math.max(1, maxLines)))
+  const outputLines = output
+    ? output.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(Array.from(line).length / lineChars)), 0)
+    : 0
+  const left = maxLines - outputLines - (output ? layout.gapLines : 0)
+  const commandLines = Math.min(
+    maxLines,
+    layout.fillCommand ? Math.max(SHELL_COMMAND_PREVIEW_LINES, left) : SHELL_COMMAND_PREVIEW_LINES,
+  )
   if (!input) {
     const collapsed = collapseToolOutput(output, maxLines, maxChars)
     return {
       input,
       output: collapsed.overflow ? collapseTail(output, maxLines, maxChars) : output,
       overflow: collapsed.overflow,
+      commandLines,
     }
   }
 
-  const commandLines = Math.min(2, maxLines)
-  const lineChars = Math.max(1, Math.floor(maxChars / Math.max(1, maxLines)))
   const command = collapseShellCommand(input, commandLines, lineChars)
-  if (!output) return { input: command.output, output, overflow: command.overflow }
+  if (!output) return { input: command.output, output, overflow: command.overflow, commandLines }
 
-  const lines = Math.max(1, maxLines - command.lines - 1)
-  const chars = Math.max(1, maxChars - Array.from(command.output).length - 2)
+  const lines = Math.max(1, maxLines - command.lines - layout.gapLines)
+  const chars = Math.max(1, maxChars - Array.from(command.output).length - layout.gapLines - 1)
   const collapsed = collapseToolOutput(output, lines, chars)
   return {
     input: command.output,
     output: collapsed.overflow ? collapseTail(output, lines, chars) : output,
     overflow: command.overflow || collapsed.overflow,
+    commandLines,
   }
 }
 

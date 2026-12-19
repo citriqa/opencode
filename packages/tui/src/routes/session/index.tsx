@@ -3565,10 +3565,14 @@ function ShellDisplay(props: {
     return stripAnsi(props.output?.trim() ?? "")
   })
   const maxLines = 10
+  // A block opened from a one-line row needs no two-line command preview: the row is that preview, and the block is
+  // opened to read the command, so the command gets the lines its output leaves. Its head has no padding row
+  // (BlockTool), so no blank line separates the command from the output.
+  const layout = useContext(CompactToolCollapse) ? { gapLines: 0, fillCommand: true } : undefined
   const maxChars = createMemo(() => maxLines * Math.max(20, ctx.width - 8 - (isRunning() ? 2 : 0)))
   const prefix = createMemo(() => (workdir() && workdir() !== "." ? `cd ${workdir()} && ` : ""))
   const input = createMemo(() => (props.command ? `${isRunning() ? "" : "$ "}${prefix()}${props.command}` : ""))
-  const collapsed = createMemo(() => collapseShellOutput(input(), output(), maxLines, maxChars()))
+  const collapsed = createMemo(() => collapseShellOutput(input(), output(), maxLines, maxChars(), layout))
   const limitedInput = createMemo(() => (expanded() ? input() : collapsed().input))
   const limitedOutput = createMemo(() => (expanded() ? output() : collapsed().output))
   const expandable = createMemo(() => Boolean(props.shellID) || collapsed().overflow)
@@ -3597,7 +3601,11 @@ function ShellDisplay(props: {
           <Show
             when={isRunning()}
             fallback={
-              <text fg={theme.text.base} wrapMode={expanded() ? "word" : "char"} maxHeight={expanded() ? undefined : 2}>
+              <text
+                fg={theme.text.base}
+                wrapMode={expanded() ? "word" : "char"}
+                maxHeight={expanded() ? undefined : collapsed().commandLines}
+              >
                 {limitedInput()}
               </text>
             }
@@ -3607,7 +3615,7 @@ function ShellDisplay(props: {
               <text
                 fg={color()}
                 wrapMode={expanded() ? "word" : "char"}
-                maxHeight={expanded() ? undefined : 2}
+                maxHeight={expanded() ? undefined : collapsed().commandLines}
                 flexGrow={1}
                 minWidth={0}
               >
