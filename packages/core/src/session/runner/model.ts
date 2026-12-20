@@ -66,6 +66,7 @@ export const resolved = (
     readonly cost: Model.Info["cost"]
     readonly limit: Model.Info["limit"]
     readonly compaction?: Provider.Compaction
+    readonly cache?: Provider.Cache
     readonly transport?: Provider.Transport
   },
 ): Resolved => ({
@@ -80,6 +81,7 @@ export const resolved = (
   cost: options.cost,
   limit: options.limit,
   compaction: options.compaction,
+  cache: options.cache,
   transport: options.transport,
 })
 
