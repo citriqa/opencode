@@ -348,6 +348,9 @@ their cache, so a long lifetime for main sessions alone avoids paying the higher
 }
 ```
 
+To give one agent its own lifetime, whichever kind of session it runs as, set [`cache.ttl` on the agent](/agents#cache). It
+replaces all three of the model's settings for that agent.
+
 `ttl`, `mainTtl` and `subagentTtl` take a number and a unit: `ms`, `s`, `m`, `h` or `d`, such as `"5m"`, `"1h"` or `"24h"`.
 OpenCode sends them as given, so use a value the provider accepts:
 

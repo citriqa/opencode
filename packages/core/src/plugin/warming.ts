@@ -60,8 +60,11 @@ export const Plugin = define({
         ...(typeof local === "object" ? local : {}),
       }
       const { duration } = settings
-      // Subagent sessions are not warmed, so the lifetime is the main sessions' one.
-      const ttl = parseTTL(cacheTTL(cache, false))
+      // Subagent sessions are not warmed, so the lifetime is the main sessions' one, unless the agent sets its own. As
+      // for the model, an agent that cannot be read leaves the model's lifetime.
+      const agentTTL = (yield* ctx.agent.get({ agentID: event.agent }).pipe(Effect.orElseSucceed(() => undefined)))
+        ?.data.cache?.ttl
+      const ttl = parseTTL(agentTTL ?? cacheTTL(cache, false))
       // "auto" pings at 90% of the cache's lifetime, so it lands before the cache expires.
       const interval =
         settings.interval === "auto" ? (ttl ? Duration.times(ttl, 0.9) : fallbackInterval) : settings.interval

@@ -60,8 +60,9 @@ interval:
 By default, `interval` is `"auto"`, which warms just before each model's
 prompt cache expires. OpenCode uses 90% of the model's
 [`cache.ttl`](/models#cache-lifetime) setting, or its `mainTtl` when set, since
-only main sessions are warmed. A `"5m"` cache is warmed every 4.5 minutes.
-Models without either are warmed every four minutes.
+only main sessions are warmed, or the agent's own [`cache.ttl`](/agents#cache)
+when it sets one. A `"5m"` cache is warmed every 4.5 minutes. Models without
+any are warmed every four minutes.
 
 ```jsonc title="opencode.jsonc"
 {

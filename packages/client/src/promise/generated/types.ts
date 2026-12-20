@@ -551,6 +551,8 @@ export type LocationPublicInfo = {
 
 export type ModelRef = { id: string; providerID: ProviderID; variant?: string }
 
+export type AgentCache = { ttl?: ProviderCacheTTL }
+
 export type ProviderCache = {
   ttl?: ProviderCacheTTL
   mainTtl?: ProviderCacheTTL
@@ -2985,6 +2987,7 @@ export type ConfigEntry =
             hidden?: boolean
             color?: string
             steps?: number
+            cache?: AgentCache
             disabled?: boolean
             permissions?: PermissionRuleset
           }
@@ -3334,6 +3337,7 @@ export type AgentInfo = {
   hidden: boolean
   color?: AgentColor
   steps?: number
+  cache?: AgentCache
   permissions: PermissionRuleset
 }
 

@@ -19831,6 +19831,15 @@
       "AbsolutePath": {
         "type": "string"
       },
+      "Agent.Cache": {
+        "type": "object",
+        "properties": {
+          "ttl": {
+            "$ref": "#/components/schemas/Provider.CacheTTL"
+          }
+        },
+        "additionalProperties": false
+      },
       "Agent.Color": {
         "type": "string"
       },
@@ -19892,6 +19901,9 @@
             "type": "integer",
             "maximum": 9007199254740991,
             "exclusiveMinimum": 0
+          },
+          "cache": {
+            "$ref": "#/components/schemas/Agent.Cache"
           },
           "permissions": {
             "$ref": "#/components/schemas/Permission.Ruleset"
@@ -21105,6 +21117,9 @@
             "type": "integer",
             "maximum": 9007199254740991,
             "exclusiveMinimum": 0
+          },
+          "cache": {
+            "$ref": "#/components/schemas/Agent.Cache"
           },
           "disabled": {
             "type": "boolean"

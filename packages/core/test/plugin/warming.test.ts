@@ -54,6 +54,7 @@ const run = Effect.fnUntraced(function* (
   cache?: Provider.Cache,
   usage: ReadonlyArray<typeof hit> = [],
   ping = Duration.zero,
+  agentCache?: Agent.Info["cache"],
 ) {
   const warms: number[] = []
   const events = yield* Queue.unbounded<
@@ -62,6 +63,16 @@ const run = Effect.fnUntraced(function* (
   const hooks = new Map<string, (input: SessionContext) => Effect.Effect<void>>()
   yield* WarmingPlugin.Plugin.effect(
     host({
+      agent: {
+        get: () =>
+          Effect.succeed({
+            location: { directory },
+            data: { ...Agent.Info.default(context.agent), cache: agentCache },
+          }),
+        list: () => Effect.die("unused agent.list"),
+        transform: () => Effect.die("unused agent.transform"),
+        reload: () => Effect.die("unused agent.reload"),
+      },
       model: {
         list: () => Effect.succeed({ location: { directory }, data: [{ ...model, settings: { cache } }] }),
         default: () => Effect.die("unused model.default"),
@@ -143,6 +154,15 @@ describe("WarmingPlugin interval", () => {
   it.effect("times warming from the main sessions' mainTtl rather than ttl", () =>
     Effect.gen(function* () {
       const warming = yield* run(true, { ttl: "1h", mainTtl: "5m", subagentTtl: "1h" })
+      yield* warming.turn
+      for (const minutes of [4, 4.5, 9]) yield* warming.at(minutes)
+      expect(warming.warms).toEqual([4.5, 9])
+    }),
+  )
+
+  it.effect("times warming from the agent's cache.ttl rather than the model's", () =>
+    Effect.gen(function* () {
+      const warming = yield* run(true, { ttl: "1h", mainTtl: "1h" }, [], Duration.zero, { ttl: "5m" })
       yield* warming.turn
       for (const minutes of [4, 4.5, 9]) yield* warming.at(minutes)
       expect(warming.warms).toEqual([4.5, 9])

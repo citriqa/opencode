@@ -295,6 +295,20 @@ steps: 8
 
 On the final step, OpenCode removes tools and asks the model to summarize in text. New user input resets the allowance.
 
+### Cache
+
+`cache.ttl` sets the prompt-cache lifetime for the agent's sessions. It replaces the model's
+[`ttl`, `mainTtl` and `subagentTtl`](/models#cache-lifetime), so it applies whether the agent runs as a main session or as
+a subagent, and other agents on the same model keep the model's settings:
+
+```yaml
+cache:
+  ttl: 1h
+```
+
+It takes the same values as the model's `ttl` and is sent to the provider as given. [Warming](/warming) times its
+requests from it when the agent runs as a main session.
+
 ### Hidden
 
 `hidden` removes an agent from normal listings, interactive discovery, and the subagent catalog:
