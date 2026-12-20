@@ -56,6 +56,8 @@ import { asc, eq, inArray, sql } from "drizzle-orm"
 import { testEffect } from "./lib/effect"
 
 let requests: LLMRequest[] = []
+/** What the model replies; the default fills the checkpoint template. */
+let replyText = "## Objective\n- manual summary"
 /** Runs before a request's response streams; tests hold it back to keep a background summary in flight. */
 let beforeResponse: Effect.Effect<void> = Effect.void
 let reject: ((request: LLMRequest) => boolean) | undefined
@@ -88,7 +90,7 @@ const client = TestAI.layer({
       Stream.drain,
       Stream.concat(
         Stream.make(
-          StreamEvent.textDelta({ id: "summary", text: "## Objective\n- manual summary" }),
+          StreamEvent.textDelta({ id: "summary", text: replyText }),
           StreamEvent.finish({
             reason: "stop",
             usage: {
@@ -823,6 +825,64 @@ it.effect("summary updates include the retained tail in compaction hooks and the
     expect(yield* store.context(session.id)).toMatchObject([
       { type: "compaction", metadata: { keepID: messages[1].id } },
     ])
+  }),
+)
+
+/** Compacts a one-message session with a hook that sets the prompt, replying with `reply`; returns what the hook saw. */
+const compactWithPrompt = (id: string, prompt: string, reply: string) =>
+  Effect.gen(function* () {
+    requests = []
+    replyText = reply
+    const session = yield* insertSession(Session.ID.make(id))
+    const messages = [textUser("Something to summarize.")]
+    const hooks = yield* PluginHooks.Service
+    const seen: Array<string | undefined> = []
+    yield* hooks.register("session", "compaction", (event) =>
+      Effect.sync(() => {
+        seen.push(event.prompt)
+        event.prompt = prompt
+      }),
+    )
+    const outcome = yield* compactManually(session, messages)
+    return { outcome, seen, session }
+  }).pipe(Effect.ensuring(Effect.sync(() => (replyText = "## Objective\n- manual summary"))))
+
+it.effect("a compaction hook sees OpenCode's prompt and may replace it, then any reply is accepted", () =>
+  Effect.gen(function* () {
+    const { outcome, seen, session } = yield* compactWithPrompt(
+      "ses_compaction_prompt_replaced",
+      "Describe the work so far in prose.",
+      "The work so far, in prose.",
+    )
+    expect(outcome).toEqual({ status: "completed" })
+    expect(seen).toEqual([SessionCompaction.buildPrompt(false)])
+    // One request: a reply without the template's headings needs no reminder when the prompt asked for none.
+    expect(requests).toHaveLength(1)
+    expect(requests[0].messages.at(-1)?.content).toEqual([{ type: "text", text: "Describe the work so far in prose." }])
+    const store = yield* SessionStore.Service
+    expect(yield* store.context(session.id)).toMatchObject([
+      { type: "compaction", status: "completed", summary: "The work so far, in prose." },
+    ])
+  }),
+)
+
+it.effect("an empty reply to a replaced prompt fails without a reminder", () =>
+  Effect.gen(function* () {
+    const { outcome } = yield* compactWithPrompt("ses_compaction_prompt_empty", "Describe the work so far.", "")
+    expect(outcome).toMatchObject({
+      status: "failed",
+      error: { type: "compaction.failed", message: "Compaction produced no summary" },
+    })
+    expect(requests).toHaveLength(1)
+  }),
+)
+
+it.effect("a blank prompt from a compaction hook keeps OpenCode's prompt and its template check", () =>
+  Effect.gen(function* () {
+    const { outcome } = yield* compactWithPrompt("ses_compaction_prompt_blank", "   ", "## Objective\n- kept template")
+    expect(outcome).toEqual({ status: "completed" })
+    expect(requests).toHaveLength(1)
+    expect(requests[0].messages.at(-1)?.content).toEqual([{ type: "text", text: SessionCompaction.buildPrompt(false) }])
   }),
 )
 

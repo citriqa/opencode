@@ -519,8 +519,14 @@ export const layer = Layer.effect(
         yield* flags.enabled("compaction_jobs"),
       )
       const headings = SUMMARY_TEMPLATE.split("\n").filter((line) => line.startsWith("##"))
-      const filled = (text: string) => text.split("\n").some((line) => headings.includes(line.trim()))
-      const prepared = yield* prepare(context, messages, budget)
+      const prepared = yield* prepare(context, messages, budget, undefined, prompt)
+      // A compaction hook may replace the prompt. A blank one keeps OpenCode's, as the template does not apply to it.
+      const asked = prepared.event.prompt?.trim() ? prepared.event.prompt : prompt
+      const replaced = asked !== prompt
+      // OpenCode's prompt asks for the template's headings. A replacement asks for something else, so only an empty
+      // reply is unusable.
+      const filled = (text: string) =>
+        replaced ? text.trim() !== "" : text.split("\n").some((line) => headings.includes(line.trim()))
       // Size the unchanged request with the number that decided to compact: the last response's count plus an
       // estimate of what came after it. Characters overstate a conversation whose old reasoning the provider drops.
       // A hook can still make this request larger than that count; the provider then rejects it and it is resent as
@@ -528,21 +534,26 @@ export const layer = Layer.effect(
       const measured = trigger.reason === "overflow" ? undefined : measuredPrompt({ ...context, messages })
 
       // Hooks saw the request without the summary prompt, so it is appended here. A reply that ignores the
-      // template gets one reminder before it counts as a failure.
+      // template gets one reminder before it counts as a failure. A prompt a hook replaced has no template to remind
+      // of, so an empty reply fails at once.
       const send = (request: LLMRequest, size?: Estimate) =>
         Effect.gen(function* () {
           const prompted = fitOutput(
-            { ...request, messages: [...request.messages, Message.user(prompt)] },
+            { ...request, messages: [...request.messages, Message.user(asked)] },
             context.model.limit,
-            size && { ...size, estimated: size.estimated + Token.estimate(prompt) },
+            size && { ...size, estimated: size.estimated + Token.estimate(asked) },
           )
           const reply = yield* stream(context, prompted, prepared.options, background)
           if (filled(reply.text)) return reply
+          if (replaced)
+            return yield* Effect.fail<Failure>({
+              error: { type: "compaction.failed", message: "Compaction produced no summary" },
+            })
 
           const nudged = fitOutput(
             { ...prompted, messages: [...prompted.messages, Message.user(NUDGE)] },
             context.model.limit,
-            size && { ...size, estimated: size.estimated + Token.estimate(prompt) + Token.estimate(NUDGE) },
+            size && { ...size, estimated: size.estimated + Token.estimate(asked) + Token.estimate(NUDGE) },
           )
           const retry = yield* stream(context, nudged, prepared.options, background)
           if (filled(retry.text)) return retry
@@ -556,7 +567,7 @@ export const layer = Layer.effect(
           })
         })
 
-      const overhead = Token.estimate(prompt) + Token.estimate(NUDGE)
+      const overhead = Token.estimate(asked) + Token.estimate(NUDGE)
       // Automatic compaction starts past the ceiling, so the whole conversation is sent unchanged while the window can
       // still fit the summary. Below that, the history before the tail is sent instead, as before: unchanged when it fits,
       // which still reuses the cache for that shorter prefix, and as text otherwise. Dropping exchanges to make room
@@ -892,6 +903,7 @@ export const layer = Layer.effect(
       messages: ReadonlyArray<SessionMessage.Info>,
       budget: number,
       webSocket?: "session",
+      summaryPrompt?: string,
     ) => {
       const base = transcript(context, messages)
       return requests.compaction({
@@ -903,6 +915,7 @@ export const layer = Layer.effect(
         messages: base.messages,
         webSocket,
         inputTokens: { measured: budget, estimated: 0 },
+        summaryPrompt,
       })
     }
 

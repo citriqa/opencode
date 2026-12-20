@@ -1474,9 +1474,11 @@ kind of request a session issues has its own hook, so a plugin can treat the age
 differently:
 
 - `context` runs for the agent loop, including tool-driven continuations.
-- `compaction` runs for checkpoint summaries. `messages` is the transcript being summarized; OpenCode appends its
-  summary prompt after hooks run. Set `result` to record the compaction yourself and skip the model call; it takes the
-  same fields as a completed compaction message.
+- `compaction` runs for checkpoint summaries. `messages` is the transcript being summarized; OpenCode appends the
+  summary prompt after hooks run. `prompt` is that prompt, OpenCode's own to start with: replace it to ask for a
+  different summary, and OpenCode accepts any non-empty reply instead of checking for its template's headings. It is
+  unset for a provider's native compaction. Set `result` to record the compaction yourself and skip the model call; it
+  takes the same fields as a completed compaction message.
 - `generate` runs for transient `ctx.session.generate` calls.
 - `title` runs for title generation. It has no `agent` or `tools`. Set `result` to supply the title yourself.
 
@@ -1490,6 +1492,10 @@ await ctx.session.hook("context", (event) => {
 
 await ctx.session.hook("compaction", async (event) => {
   event.result = { summary: await summarize(event.messages) }
+})
+
+await ctx.session.hook("compaction", (event) => {
+  if (event.prompt !== undefined) event.prompt = "Summarize the work so far for a colleague who takes over."
 })
 ```
 
@@ -1676,7 +1682,7 @@ import type { SessionPrompt } from "@opencode/plugin/promise/session"
 interface SessionHooks {
   prompt: SessionPrompt
   context: SessionContextHook
-  compaction: SessionContextHook & { result?: SessionCompactionResult }
+  compaction: SessionContextHook & { prompt?: string; result?: SessionCompactionResult }
   generate: SessionContextHook
   title: SessionRequestHook & { result?: string }
   "experimental.model.resolve": SessionModelResolveHook

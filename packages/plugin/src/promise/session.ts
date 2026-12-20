@@ -52,6 +52,13 @@ export interface SessionCompactionResult {
 }
 
 export interface SessionCompaction extends SessionContext {
+  /**
+   * The prompt sent after the conversation to ask for the summary. It starts as OpenCode's own, which asks for the
+   * checkpoint template and has its reply checked against the template's headings. Replace it to ask for a different
+   * summary: the reply is then accepted as long as it is not empty. Not used when `result` is set, and unset for a
+   * provider's native compaction, which sends no prompt.
+   */
+  prompt?: string
   /** Set to use this compaction and skip the model request. */
   result?: SessionCompactionResult
 }
