@@ -125,6 +125,7 @@ type StreamEventFactoryKey =
   | "textEnd"
   | "reasoningStart"
   | "reasoningDelta"
+  | "provisionalDelta"
   | "reasoningEnd"
   | "toolInputStart"
   | "toolInputDelta"

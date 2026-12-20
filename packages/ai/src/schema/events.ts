@@ -206,6 +206,17 @@ export const ReasoningEnd = Schema.Struct({
 }).annotate({ identifier: "AI.Event.ReasoningEnd" })
 export type ReasoningEnd = Schema.Schema.Type<typeof ReasoningEnd>
 
+/**
+ * Live text of a content block whose kind the provider has not decided yet, for display only. The provider emits the
+ * decided block later under the same `id`, with the full text; this text never becomes response content.
+ */
+export const ProvisionalDelta = Schema.Struct({
+  type: Schema.tag("provisional-delta"),
+  id: ContentBlockID,
+  text: Schema.String,
+}).annotate({ identifier: "AI.Event.ProvisionalDelta" })
+export type ProvisionalDelta = Schema.Schema.Type<typeof ProvisionalDelta>
+
 export const ToolInputStart = Schema.Struct({
   type: Schema.tag("tool-input-start"),
   id: ToolCallID,
@@ -311,6 +322,7 @@ const streamEventTagged = Schema.Union([
   ReasoningStart,
   ReasoningDelta,
   ReasoningEnd,
+  ProvisionalDelta,
   ToolInputStart,
   ToolInputDelta,
   ToolInputEnd,
@@ -344,6 +356,8 @@ export const StreamEvent = Object.assign(streamEventTagged, {
     ReasoningDelta.make({ ...input, id: contentBlockID(input.id) }),
   reasoningEnd: (input: WithID<ReasoningEnd, ContentBlockID>) =>
     ReasoningEnd.make({ ...input, id: contentBlockID(input.id) }),
+  provisionalDelta: (input: WithID<ProvisionalDelta, ContentBlockID>) =>
+    ProvisionalDelta.make({ ...input, id: contentBlockID(input.id) }),
   toolInputStart: (input: WithID<ToolInputStart, ToolCallID>) =>
     ToolInputStart.make({ ...input, id: toolCallID(input.id) }),
   toolInputDelta: (input: WithID<ToolInputDelta, ToolCallID>) =>
@@ -484,7 +498,8 @@ const toolResultContent = (event: ToolResult): AssistantPart =>
   })
 
 const reduceResponseState = (state: ResponseState, event: StreamEvent): ResponseState => {
-  if (event.type === "raw") return state
+  // Provisional text is for live display; the decided part that follows carries the same text.
+  if (event.type === "raw" || event.type === "provisional-delta") return state
   if (event.type !== "step-start") state.output = true
   if (event.type === "finish") {
     if (event.usage !== undefined) state.usage = event.usage
