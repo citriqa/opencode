@@ -3063,7 +3063,8 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
           </InlineTool>
         }
       >
-        {/* A click on a block's head collapses it to the line again; below it, the block's own click applies. */}
+        {/* A click on a block's head or left edge collapses it to the line again; in its body, the block's own click
+            applies. */}
         <CompactToolCollapse.Provider value={toggle}>{props.full()}</CompactToolCollapse.Provider>
       </Show>
     </box>
@@ -3329,6 +3330,9 @@ type BlockToolProps = {
   errorColor?: RGBA
 }
 
+/** The border and the padding of a block's head and body: 1 + 2 columns. */
+const BLOCK_GUTTER_WIDTH = 3
+
 function BlockTool(props: BlockToolProps) {
   const theme = useTheme()
   const background = () => theme.background.raised.base
@@ -3343,6 +3347,10 @@ function BlockTool(props: BlockToolProps) {
     stripAnsi(props.error ?? (props.part?.state.status === "error" ? props.part.state.error.message : "")),
   )
   const permission = useToolPermission(() => props.part)
+  const [gutterHover, setGutterHover] = createSignal(false)
+  // The block's left edge: its border and the padding before the text. A click there collapses a block opened from a
+  // one-line row, whatever the block shows or does on a click of its own.
+  const inGutter = (event: MouseEvent) => event.x - (block?.x ?? 0) < BLOCK_GUTTER_WIDTH
   const headColor = () => (permission() ? theme.text.feedback.warning.base : (props.headerColor ?? theme.text.muted))
   const head = resolveChildren(() => props.head)
   const body = resolveChildren(() => props.children)
@@ -3357,11 +3365,17 @@ function BlockTool(props: BlockToolProps) {
       flexShrink={0}
       backgroundColor={hover() ? theme.decrease(background()) : background()}
       customBorderChars={SplitBorder.customBorderChars}
-      borderColor={theme.background.base}
+      borderColor={gutterHover() ? theme.text.muted : theme.background.base}
       onMouseOver={() => props.onClick && setHover(true)}
-      onMouseOut={() => setHover(false)}
-      onMouseUp={() => {
-        if (renderer.getSelection()?.getSelectedText() || !props.onClick) return
+      onMouseMove={(event) => collapse && setGutterHover(inGutter(event))}
+      onMouseOut={() => {
+        setHover(false)
+        setGutterHover(false)
+      }}
+      onMouseUp={(event) => {
+        if (renderer.getSelection()?.getSelectedText()) return
+        if (collapse && inGutter(event)) return collapse()
+        if (!props.onClick) return
         if (block) ctx.keepTopInView(block)
         props.onClick()
       }}
