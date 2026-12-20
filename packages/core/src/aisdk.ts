@@ -39,6 +39,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import type { ID, RuntimeInfo } from "./model.js"
 import { AISDKNative } from "./aisdk-native.js"
 import { AISDKProvider } from "./aisdk-provider.js"
+import { AISDKProvisional } from "./aisdk-provisional.js"
 import { Provider } from "./provider.js"
 import { State } from "./state.js"
 import { stringify } from "./tool/runtime.js"
@@ -644,11 +645,19 @@ type StreamState = {
   open: Partial<Record<Fragment, string>>
 }
 
+// Other raw values are provider frames nothing here reads.
+const provisionalEvents = (value: unknown): ReadonlyArray<StreamEvent> =>
+  Option.match(AISDKProvisional.decode(value), {
+    onNone: () => [],
+    onSome: (provisional) => [StreamEvent.provisionalDelta({ id: provisional.id, text: provisional.delta })],
+  })
+
 function streamPartEvents(state: StreamState, event: LanguageModelV3StreamPart): ReadonlyArray<StreamEvent> {
   switch (event.type) {
+    case "raw":
+      return provisionalEvents(event.rawValue)
     case "stream-start":
     case "response-metadata":
-    case "raw":
     case "file":
     case "source":
     case "tool-approval-request":
