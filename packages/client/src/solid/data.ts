@@ -622,8 +622,22 @@ export function createData(config: CreateDataInput) {
   const streaming = new Set<string>()
   const streamKey = (kind: string, data: { assistantMessageID: string; ordinal: number }) =>
     `${data.assistantMessageID}:${kind}:${data.ordinal}`
+  // Assistant messages showing a provisional thought, with its stream key. The server streams the text of a block
+  // whose kind is not decided yet as reasoning deltas with no started event and stores nothing of it. Such a delta
+  // finds no open reasoning part, so it opens a transient one here, which the decided part replaces when it starts:
+  // a reasoning part takes its place, a text part leaves no thought behind.
+  const provisional = new Map<string, string>()
   const clearStreaming = (messageIDs: ReadonlySet<string>) => {
     for (const key of streaming) if (messageIDs.has(key.slice(0, key.indexOf(":")))) streaming.delete(key)
+    for (const id of provisional.keys()) if (messageIDs.has(id)) provisional.delete(id)
+  }
+  const dropProvisional = (assistant: SessionMessageAssistant) => {
+    const key = provisional.get(assistant.id)
+    if (key === undefined) return
+    provisional.delete(assistant.id)
+    streaming.delete(key)
+    const position = assistant.content.findLastIndex((item) => item.type === "reasoning" && !item.time?.completed)
+    if (position !== -1) assistant.content.splice(position, 1)
   }
   const message = {
     update(sessionID: string, fn: (messages: SessionMessageInfo[], index: Map<string, number>) => void) {
@@ -1158,6 +1172,8 @@ export function createData(config: CreateDataInput) {
           const position = index.get(event.data.assistantMessageID)
           const existing = position === undefined ? undefined : draft[position]
           if (existing?.type === "assistant") {
+            // A restarted step streams its blocks again.
+            dropProvisional(existing)
             existing.agent = event.data.agent
             existing.model = event.data.model
             existing.retry = undefined
@@ -1201,6 +1217,8 @@ export function createData(config: CreateDataInput) {
         return
       case "session.step.ended": {
         message.editAssistant(event.data.sessionID, event.data.assistantMessageID, (assistant) => {
+          // A block that never got decided was never stored.
+          dropProvisional(assistant)
           assistant.time.completed = event.created
           assistant.finish = event.data.finish
           assistant.rawFinish = event.data.rawFinish
@@ -1219,6 +1237,7 @@ export function createData(config: CreateDataInput) {
         )
           refreshUsageLimits(event.location)
         message.editAssistant(event.data.sessionID, event.data.assistantMessageID, (assistant) => {
+          dropProvisional(assistant)
           assistant.time.completed = event.created
           assistant.finish = event.data.finish ?? "error"
           assistant.rawFinish = event.data.rawFinish
@@ -1233,6 +1252,7 @@ export function createData(config: CreateDataInput) {
         return
       case "session.text.started":
         message.editAssistant(event.data.sessionID, event.data.assistantMessageID, (assistant) => {
+          dropProvisional(assistant)
           streaming.add(streamKey("text", event.data))
           assistant.content.push({ type: "text", text: "" })
         })
@@ -1314,6 +1334,7 @@ export function createData(config: CreateDataInput) {
         return
       case "session.reasoning.started":
         message.editAssistant(event.data.sessionID, event.data.assistantMessageID, (assistant) => {
+          dropProvisional(assistant)
           streaming.add(streamKey("reasoning", event.data))
           assistant.content.push({
             type: "reasoning",
@@ -1324,7 +1345,19 @@ export function createData(config: CreateDataInput) {
         })
         return
       case "session.reasoning.delta":
-        message.editReasoning(event.data.sessionID, event.data.assistantMessageID, (reasoning) => {
+        message.editAssistant(event.data.sessionID, event.data.assistantMessageID, (assistant) => {
+          const reasoning = assistant.content.findLast(
+            (item): item is SessionMessageAssistantReasoning => item.type === "reasoning" && !item.time?.completed,
+          )
+          if (!reasoning) {
+            // A client that read the message mid-stream holds the open part of a started block, so only a
+            // provisional delta finds none.
+            const key = streamKey("reasoning", event.data)
+            streaming.add(key)
+            provisional.set(assistant.id, key)
+            assistant.content.push({ type: "reasoning", text: event.data.delta, time: { created: event.created } })
+            return
+          }
           if (!streaming.has(streamKey("reasoning", event.data)) && reasoning.text === "") return
           reasoning.text += event.data.delta
         })

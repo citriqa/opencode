@@ -2247,6 +2247,17 @@ describe("V2 mini transport", () => {
       },
     })
     events.push({
+      id: "evt_reasoning_started",
+      created: 0,
+      type: "session.reasoning.started",
+      durable: durable("ses_1"),
+      data: {
+        sessionID: "ses_1",
+        assistantMessageID: "msg_assistant",
+        ordinal: 0,
+      },
+    })
+    events.push({
       id: "evt_reasoning",
       created: 0,
       type: "session.reasoning.delta",
@@ -2584,6 +2595,43 @@ describe("V2 mini transport", () => {
     expect(ui.commits.at(-1)?.text).toBe("Thinking: considering")
     await transport.close()
   })
+
+  // The server streams an undecided block as reasoning deltas with no started event; the decided part repeats its
+  // text. Scrollback cannot take a printed thought back, so it shows only the decided part, once.
+  for (const decided of ["reasoning", "text"] as const)
+    test(`prints a provisional thought that becomes ${decided} only as the decided part`, async () => {
+      const events = feed()
+      events.push(connected())
+      const client = sdk({ streams: [events] })
+      const ui = footer()
+      const transport = await createSessionTransport({
+        sdk: client,
+        sessionID: "ses_1",
+        thinking: true,
+        footer: ui.api,
+      })
+      const data = { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0 }
+      let seq = 0
+      const push = (type: string, extra: object = {}, durableEvent = false) =>
+        events.push({
+          id: `evt_${++seq}`,
+          created: seq,
+          type,
+          ...(durableEvent ? { durable: durable("ses_1") } : {}),
+          data: { ...data, ...extra },
+        } as never)
+      push("session.reasoning.delta", { delta: "Note" })
+      push("session.reasoning.delta", { delta: " more" })
+      push(`session.${decided}.started`, {}, true)
+      push(`session.${decided}.delta`, { delta: "Note more" })
+      push(`session.${decided}.ended`, { text: "Note more" }, true)
+      await Bun.sleep(0)
+
+      expect(ui.commits.map((commit) => commit.text)).toEqual([
+        decided === "reasoning" ? "Thinking: Note more" : "Note more",
+      ])
+      await transport.close()
+    })
 
   test("tracks repeated root call IDs independently across assistant messages", async () => {
     const events = feed()

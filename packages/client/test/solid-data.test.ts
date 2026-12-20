@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { getEventListeners } from "node:events"
 import { createRoot, createSignal } from "solid-js"
 import { createData, type CreateDataInput } from "../src/solid"
@@ -2341,4 +2341,125 @@ test("a start seen before its message was read does not mark the loaded part as 
   } finally {
     setup.dispose()
   }
+})
+
+describe("a provisional thought", () => {
+  // The server streams a block whose kind is not decided yet as reasoning deltas without a started event, under the
+  // ordinal the next reasoning part takes, and stores nothing of it.
+  async function setup() {
+    const listeners = new Set<Parameters<CreateDataInput["event"]["listen"]>[0]>()
+    const api = OpenCode.make({
+      baseUrl: "http://opencode.local",
+      fetch: async () =>
+        Response.json({
+          data: [
+            {
+              id: "msg_assistant",
+              type: "assistant",
+              agent: "build",
+              model: { providerID: "provider", id: "model" },
+              time: { created: 1 },
+              content: [{ type: "reasoning", text: "Earlier", time: { created: 1, completed: 1 } }],
+            },
+          ],
+          cursor: {},
+        }),
+    })
+    const root = createRoot((dispose) => ({
+      data: createData({
+        api: () => api,
+        directory: "/project",
+        event: {
+          on: () => () => {},
+          listen(handler) {
+            listeners.add(handler)
+            return () => listeners.delete(handler)
+          },
+        },
+      }),
+      dispose,
+    }))
+    let seq = 0
+    const emit = (type: string, data: object) => {
+      const event = {
+        id: `evt_${++seq}`,
+        created: 2,
+        type,
+        durable: { aggregateID: "ses_provisional", seq, version: 1 },
+        data: { sessionID: "ses_provisional", assistantMessageID: "msg_assistant", ordinal: 1, ...data },
+      } as OpenCodeEvent
+      listeners.forEach((listener) => listener({ name: event.type, details: event }))
+    }
+    await root.data.session.message.sync("ses_provisional")
+    return {
+      emit,
+      content: () => root.data.session.message.get("ses_provisional", "msg_assistant"),
+      dispose: root.dispose,
+    }
+  }
+
+  test("streams live and is replaced by the reasoning part it becomes", async () => {
+    const { emit, content, dispose } = await setup()
+    try {
+      emit("session.reasoning.delta", { delta: "Thin" })
+      emit("session.reasoning.delta", { delta: "king" })
+      expect(content()?.content).toEqual([
+        { type: "reasoning", text: "Earlier", time: { created: 1, completed: 1 } },
+        { type: "reasoning", text: "Thinking", time: { created: 2 } },
+      ])
+      emit("session.reasoning.started", {})
+      emit("session.reasoning.delta", { delta: "Thinking" })
+      emit("session.reasoning.delta", { delta: " more" })
+      emit("session.reasoning.ended", { text: "Thinking more" })
+      expect(content()?.content).toEqual([
+        { type: "reasoning", text: "Earlier", time: { created: 1, completed: 1 } },
+        { type: "reasoning", text: "Thinking more", time: { created: 2, completed: 2 } },
+      ])
+    } finally {
+      dispose()
+    }
+  })
+
+  test("leaves nothing behind when the block becomes text", async () => {
+    const { emit, content, dispose } = await setup()
+    try {
+      emit("session.reasoning.delta", { delta: "Note" })
+      emit("session.text.started", { ordinal: 0 })
+      emit("session.text.delta", { ordinal: 0, delta: "Note" })
+      expect(content()?.content).toEqual([
+        { type: "reasoning", text: "Earlier", time: { created: 1, completed: 1 } },
+        { type: "text", text: "Note" },
+      ])
+      // The next provisional block opens a new thought rather than extending a stale one.
+      emit("session.reasoning.delta", { delta: "Next" })
+      expect(content()?.content.at(-1)).toEqual({ type: "reasoning", text: "Next", time: { created: 2 } })
+    } finally {
+      dispose()
+    }
+  })
+
+  test("disappears when the step fails before the block is decided", async () => {
+    const { emit, content, dispose } = await setup()
+    try {
+      emit("session.reasoning.delta", { delta: "Cut sh" })
+      emit("session.step.failed", { error: { type: "aborted", message: "Aborted" } })
+      expect(content()?.content).toEqual([{ type: "reasoning", text: "Earlier", time: { created: 1, completed: 1 } }])
+      // A later delta under the same ordinal starts afresh instead of extending the dropped thought.
+      emit("session.reasoning.delta", { delta: "New" })
+      expect(content()?.content.at(-1)).toEqual({ type: "reasoning", text: "New", time: { created: 2 } })
+    } finally {
+      dispose()
+    }
+  })
+
+  test("disappears when the step ends before the block is decided", async () => {
+    const { emit, content, dispose } = await setup()
+    try {
+      emit("session.reasoning.delta", { delta: "Cut sh" })
+      emit("session.step.ended", { finish: "stop" })
+      expect(content()?.content).toEqual([{ type: "reasoning", text: "Earlier", time: { created: 1, completed: 1 } }])
+    } finally {
+      dispose()
+    }
+  })
 })

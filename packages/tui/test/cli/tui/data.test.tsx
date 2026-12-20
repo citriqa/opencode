@@ -967,6 +967,106 @@ test("completes exploration and keeps live rows when a queued prompt is promoted
   }
 })
 
+test("a provisional thought row becomes the reasoning part, or leaves no row when the block is text", async () => {
+  const events = createEventStream()
+  const sessionID = "session-provisional"
+  const calls = createFetch((url) => {
+    if (url.pathname === `/api/session/${sessionID}/message`) return json({ data: [], cursor: {} })
+  }, events)
+  let rows!: ReturnType<typeof createSessionRows>
+  let client!: ReturnType<typeof useClient>
+  let data!: ReturnType<typeof useData>
+  let synced = false
+
+  function Probe() {
+    client = useClient()
+    data = useData()
+    rows = createSessionRows(
+      () => sessionID,
+      () => (synced = true),
+    )
+    return <box />
+  }
+
+  const app = await testRender(() => (
+    <TestTuiContexts>
+      <ClientProvider api={createApi(calls.fetch)}>
+        <ProjectProvider>
+          <DataProvider>
+            <Probe />
+          </DataProvider>
+        </ProjectProvider>
+      </ClientProvider>
+    </TestTuiContexts>
+  ))
+
+  const assistantMessageID = "message-assistant"
+  let seq = 0
+  const durableEmit = (type: string, data: object) =>
+    emitEvent(events, {
+      id: `evt_${++seq}`,
+      created: seq,
+      type,
+      durable: durable(sessionID, seq),
+      data: { sessionID, assistantMessageID, ...data },
+    } as never)
+  // The server streams an undecided block as reasoning deltas with no started event.
+  const provisional = (ordinal: number, delta: string) =>
+    emitEvent(events, {
+      id: `evt_${++seq}`,
+      created: seq,
+      type: "session.reasoning.delta",
+      data: { sessionID, assistantMessageID, ordinal, delta },
+    } as never)
+  const refs = () =>
+    rows.flatMap((row) =>
+      row.type === "part"
+        ? [row.ref.partID]
+        : row.type === "group"
+          ? groupRefs(row, true).map((ref) => ref.partID)
+          : [],
+    )
+
+  try {
+    await wait(() => client.connection.status() === "connected")
+    await wait(() => synced)
+    durableEmit("session.step.started", { started: 1, agent: "build", model: { id: "model", providerID: "provider" } })
+    await wait(() => data.session.message.get(sessionID, assistantMessageID) !== undefined)
+
+    // Decided as reasoning: the real part takes the provisional row's ordinal, so the row stays.
+    provisional(0, "Thinking")
+    await wait(() => refs().includes("reasoning:0"))
+    const thought = rows.find((row) => row.type === "group")
+    durableEmit("session.reasoning.started", { ordinal: 0 })
+    emitEvent(events, {
+      id: `evt_${++seq}`,
+      created: seq,
+      type: "session.reasoning.delta",
+      data: { sessionID, assistantMessageID, ordinal: 0, delta: "Thinking" },
+    } as never)
+    durableEmit("session.reasoning.ended", { ordinal: 0, text: "Thinking" })
+    await wait(() => rows.some((row) => row.type === "group" && row.completed))
+    expect(refs()).toEqual(["reasoning:0"])
+    expect(rows.find((row) => row.type === "group")).toBe(thought)
+
+    // Decided as text: the provisional row under the next reasoning ordinal goes, with nothing else.
+    provisional(1, "Note")
+    await wait(() => refs().includes("reasoning:1"))
+    durableEmit("session.text.started", { ordinal: 0 })
+    await wait(() => !refs().includes("reasoning:1"))
+    expect(refs()).toEqual(["reasoning:0"])
+
+    // Never decided: a failed step drops it too.
+    provisional(1, "Cut")
+    await wait(() => refs().includes("reasoning:1"))
+    durableEmit("session.step.failed", { error: { type: "aborted", message: "Aborted" } })
+    await wait(() => !refs().includes("reasoning:1"))
+    expect(refs()).toEqual(["reasoning:0"])
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
 test("updates and removes queued inputs from durable lifecycle events", async () => {
   const events = createEventStream()
   const sessionID = "session-queue-management"

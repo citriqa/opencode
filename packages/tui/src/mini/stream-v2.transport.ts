@@ -1240,13 +1240,16 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
       return
     }
     if (event.type === "session.reasoning.started") {
+      state.fragments.open(fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal))
       return
     }
     if (event.type === "session.reasoning.delta") {
-      const update = state.fragments.delta(
-        fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal),
-        event.data.delta,
-      )
+      const fragment = fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal)
+      // A delta for a part neither started nor read is provisional text of a block the server has not decided yet.
+      // Scrollback cannot take back a thought that turns out to be text, so it waits for the decided part, whose
+      // deltas repeat it.
+      if (state.fragments.value(fragment) === undefined) return
+      const update = state.fragments.delta(fragment, event.data.delta)
       if (!update) return
       if (input.thinking)
         write([

@@ -10,6 +10,7 @@ import {
   groupRefs,
   hasPart,
   messagePath,
+  removePart,
   partitionPending,
   partPath,
   projectEntries,
@@ -220,6 +221,28 @@ export function createSessionRows(
       }),
     )
 
+  // A provisional thought (see the client's reasoning delta handler) adds a `reasoning:N` row like any thought. When
+  // its block turns out to be text, or never gets decided, the client drops the transient part, so the row would
+  // stay as a phantom. A reasoning row whose part no longer exists is one; the reasoning part a block becomes
+  // takes the same ordinal, so its row stays.
+  const removeProvisional = (messageID: string) => {
+    const message = data.session.message.get(sessionID(), messageID)
+    if (message?.type !== "assistant") return
+    const count = message.content.filter((part) => part.type === "reasoning").length
+    const phantom = (ref: PartRef) =>
+      ref.messageID === messageID && /^reasoning:\d+$/.test(ref.partID) && Number(ref.partID.slice(10)) >= count
+    const refs = rows.flatMap((row) =>
+      row.type === "part" ? [row.ref] : row.type === "group" ? groupRefs(row, true) : [],
+    )
+    const phantoms = refs.filter(phantom)
+    if (phantoms.length === 0) return
+    setRows(
+      produce((draft) => {
+        phantoms.forEach((ref) => removePart(draft, ref))
+      }),
+    )
+  }
+
   const appendFooter = (messageID: string) =>
     setRows(
       produce((draft) => {
@@ -275,6 +298,9 @@ export function createSessionRows(
     data.on("session.shell.started", message),
     data.on("session.agent.selected", message),
     data.on("session.model.selected", message),
+    data.on("session.text.started", (event) => {
+      if (event.data.sessionID === sessionID()) removeProvisional(event.data.assistantMessageID)
+    }),
     data.on("session.text.delta", (event) => {
       if (event.data.sessionID === sessionID() && event.data.delta.trim())
         appendPart({ messageID: event.data.assistantMessageID, partID: `text:${event.data.ordinal}` }, { type: "text" })
@@ -311,12 +337,15 @@ export function createSessionRows(
       if (event.data.sessionID === sessionID()) removeFooter(event.data.assistantMessageID)
     }),
     data.on("session.step.ended", (event) => {
-      if (event.data.sessionID !== sessionID() || ["tool-calls", "unknown"].includes(event.data.finish)) return
+      if (event.data.sessionID !== sessionID()) return
+      removeProvisional(event.data.assistantMessageID)
+      if (["tool-calls", "unknown"].includes(event.data.finish)) return
       appendFooter(event.data.assistantMessageID)
       if (turnTokens()) rebuild()
     }),
     data.on("session.step.failed", (event) => {
       if (event.data.sessionID !== sessionID()) return
+      removeProvisional(event.data.assistantMessageID)
       appendFooter(event.data.assistantMessageID)
       if (turnTokens()) rebuild()
     }),

@@ -183,6 +183,35 @@ export function partitionPending(rows: SessionRow[], pending: Set<string>) {
   })
 }
 
+/** Removes a part's row or group leaf, dropping a group left empty. Returns whether the part was found. */
+export function removePart(rows: SessionRow[], ref: PartRef) {
+  const same = (item: PartRef) => item.messageID === ref.messageID && item.partID === ref.partID
+  const index = rows.findIndex((row) =>
+    row.type === "part" ? same(row.ref) : row.type === "group" && groupRefs(row, true).some(same),
+  )
+  const row = rows[index]
+  if (row?.type === "part") {
+    rows.splice(index, 1)
+    return true
+  }
+  if (row?.type !== "group") return false
+  // The leaf's depth-first position among all leaves, messages included, which is what splitGroups counts.
+  const leaves = (nodes: readonly SessionNode[]): SessionEntry[] =>
+    nodes.flatMap((node) => (node.type === "group" ? leaves(node.children) : [node.entry]))
+  const offset = leaves(row.children).findIndex((entry) => entry.type === "part" && same(entry.ref))
+  const [left, rest] = splitGroups(row.children, offset)
+  const [, right] = splitGroups(rest, 1)
+  const children = mergeGroups(left, right)
+  if (children.length === 0) {
+    rows.splice(index, 1)
+    return true
+  }
+  row.children = children
+  row.size -= 1
+  if (row.kind === "exploration" || row.kind === "activity") row.pending = row.pending.filter((item) => !same(item))
+  return true
+}
+
 export function hasPart(rows: SessionRow[], ref: PartRef) {
   return rows.some((row) => {
     if (row.type === "part") return row.ref.messageID === ref.messageID && row.ref.partID === ref.partID
