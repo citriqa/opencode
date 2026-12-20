@@ -36,6 +36,7 @@ const asRecord = (value: unknown): Record<string, unknown> => (isRecord(value) ?
 const beginsOutput = (event: StreamEvent) =>
   event.type === "text-start" ||
   event.type === "reasoning-start" ||
+  event.type === "provisional-delta" ||
   event.type === "tool-input-start" ||
   event.type === "tool-input-error" ||
   event.type === "tool-call"
@@ -246,7 +247,16 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
         yield* publishDelta(id)
       }
     })
-    return { start, append, end, flush, publishPending, has: (id: string) => chunks.has(id) }
+    return {
+      start,
+      append,
+      end,
+      flush,
+      publishPending,
+      has: (id: string) => chunks.has(id),
+      /** The ordinal the next `start` will assign, without assigning it. */
+      peek: () => nextOrdinal,
+    }
   }
 
   const contentFragments = (
@@ -280,6 +290,22 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
     )
   const text = contentFragments("text", SessionEvent.Text, (value) => LiveText.append(assistantMessageID, value))
   const reasoning = contentFragments("reasoning", SessionEvent.Reasoning)
+  // Live text of a block whose kind the provider has not decided yet (see AI.Event.ProvisionalDelta). It is shown as
+  // the reasoning part it most likely becomes: ephemeral reasoning deltas under the ordinal the next reasoning part
+  // will take, with no start or end, so nothing of it is stored. Clients drop it when the decided part starts.
+  const provisional = fragments(
+    "provisional",
+    () => Effect.void,
+    (_id, value) =>
+      Effect.gen(function* () {
+        yield* bus.publish(SessionEvent.Reasoning.Delta, {
+          sessionID: input.sessionID,
+          assistantMessageID: yield* currentAssistantMessageID(),
+          ordinal: reasoning.peek(),
+          delta: value,
+        })
+      }),
+  )
   const toolInput = fragments("tool input", (id, value) =>
     Effect.gen(function* () {
       const tool = tools.get(id)
@@ -303,6 +329,7 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
   })
 
   const flushFragments = Effect.fnUntraced(function* () {
+    yield* provisional.flush()
     yield* text.flush()
     yield* reasoning.flush()
     yield* toolInput.flush()
@@ -453,6 +480,9 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
     switch (event.type) {
       case "text-start":
         outputStarted = true
+        // Before the start takes an ordinal, so held provisional text keeps the ordinal it was published under and
+        // reaches clients ahead of the decided part that replaces it.
+        yield* provisional.flush()
         const startedTextOrdinal = yield* text.start(event.id, native(event.native))
         yield* publishPendingDeltas()
         yield* bus.publish(SessionEvent.Text.Started, {
@@ -471,6 +501,7 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
         return
       case "reasoning-start":
         outputStarted = true
+        yield* provisional.flush()
         const startedReasoningOrdinal = yield* reasoning.start(event.id, native(event.native))
         yield* publishPendingDeltas()
         yield* bus.publish(SessionEvent.Reasoning.Started, {
@@ -485,6 +516,12 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
         return
       case "reasoning-end":
         yield* reasoning.end(event.id, native(event.native), event.text)
+        return
+      case "provisional-delta":
+        // Shown to the user like a reasoning delta, so it counts as output too.
+        outputStarted = true
+        if (!provisional.has(event.id)) yield* provisional.start(event.id)
+        yield* provisional.append(event.id, event.text)
         return
       case "tool-input-start":
         outputStarted = true

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { AISDKProvisional } from "@opencode/core/aisdk-provisional"
 import { ConvertClaudeStream } from "@opencode/core/plugin/provider/claude-agent/language-model/convert-claude-stream"
 import { ConvertToClaudeMessage } from "@opencode/core/plugin/provider/claude-agent/language-model/convert-to-claude-message"
 import { ClaudeSystemPrompt } from "@opencode/core/plugin/provider/claude-agent/language-model/system-prompt"
@@ -151,6 +152,8 @@ describe("Claude conversions", () => {
       expect(kinds(streamedParts)).toEqual(kinds(completeParts))
       expect(shape(streamedParts)).toEqual(shape(completeParts))
       expect(streamedWarnings).toEqual(completeWarnings)
+      // Nothing is held when the message arrives complete, so there is nothing to show provisionally.
+      expect(completeParts.filter((part) => part.type === "raw")).toEqual([])
       return { parts: streamedParts, warnings: streamedWarnings }
     }
 
@@ -171,9 +174,61 @@ describe("Claude conversions", () => {
       const convert = ConvertClaudeStream.make(TestTools.tools, () => {}, { shown: false })
       const [start, open, delta, signature, stop] = events([update])
       convert(start!)
-      expect([...convert(open!), ...convert(delta!)]).toEqual([])
+      expect([...convert(open!), ...convert(delta!)].filter((part) => part.type !== "raw")).toEqual([])
       expect(convert(signature!).map((part) => part.type)).toEqual(["text-start", "text-delta"])
       expect(convert(stop!).map((part) => part.type)).toEqual(["text-end"])
+    })
+
+    test("a held thinking block streams its text as provisional parts with the decided part's id", () => {
+      const convert = ConvertClaudeStream.make(TestTools.tools, () => {}, { shown: false })
+      const delta = (thinking: string) =>
+        stream({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking } })
+      const provisional = (delta: string) => ({
+        type: "raw",
+        rawValue: { type: AISDKProvisional.TYPE, id: "m:0", delta },
+      })
+      const [start] = events([])
+      convert(start!)
+      expect(
+        convert(
+          stream({
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "thinking", thinking: "No", signature: "" },
+          }),
+        ),
+      ).toEqual([provisional("No")])
+      expect(convert(delta("te"))).toEqual([provisional("te")])
+      expect(convert(delta(" for the user"))).toEqual([provisional(" for the user")])
+      expect(
+        convert(
+          stream({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: narration } }),
+        ),
+      ).toEqual([
+        { type: "text-start", id: "m:0" },
+        { type: "text-delta", id: "m:0", delta: "Note for the user" },
+      ])
+      // Once decided, the block streams as its real part and nothing more is provisional.
+      expect(convert(delta("!"))).toEqual([{ type: "text-delta", id: "m:0", delta: "!" }])
+      expect(convert(stream({ type: "content_block_stop", index: 0 })).map((part) => part.type)).toEqual(["text-end"])
+    })
+
+    test("the provisional parts of a stream come before its real parts and carry the same text", () => {
+      const convert = ConvertClaudeStream.make(TestTools.tools, () => {}, { shown: false })
+      const streamed = events([reasoning, update, call]).flatMap((message) => convert(message))
+      const summary = streamed.flatMap((part) =>
+        part.type === "raw"
+          ? [["provisional", (part.rawValue as AISDKProvisional.Value).id]]
+          : part.type.endsWith("-start")
+            ? [[part.type, part.id]]
+            : [],
+      )
+      expect(summary).toEqual([
+        ["provisional", "m:0"],
+        ["reasoning-start", "m:0"],
+        ["provisional", "m:1"],
+        ["text-start", "m:1"],
+      ])
     })
 
     test("a progress update with no reasoning before it becomes text without a warning", () => {

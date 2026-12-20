@@ -2,6 +2,7 @@ import { APICallError } from "@ai-sdk/provider"
 import type { LanguageModelV3, LanguageModelV3StreamPart } from "@ai-sdk/provider"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { AISDK } from "@opencode/core/aisdk"
+import { AISDKProvisional } from "@opencode/core/aisdk-provisional"
 import { ModelRetry } from "@opencode/core/model-retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Model } from "@opencode/core/model"
@@ -434,6 +435,42 @@ it.effect("closes the open AI SDK reasoning part when the next one starts", () =
       { type: "reasoning-delta", id: "rs_1:1", text: "Second summary", native: undefined },
       { type: "reasoning-end", id: "rs_1:1", native: { gateway: { encrypted: "final" } } },
     ])
+  }),
+)
+
+it.effect("turns provisional raw parts into provisional deltas that stay out of the response", () =>
+  Effect.gen(function* () {
+    const aisdk = yield* AISDK.Service
+    yield* aisdk.hook.sdk((event) => {
+      event.sdk = {
+        languageModel: () =>
+          streamModel([
+            { type: "raw", rawValue: { type: "opencode-provisional", id: "m:0", delta: "Not" } },
+            { type: "raw", rawValue: { type: "opencode-provisional", id: "m:0", delta: "e" } },
+            // Other raw values, and ones that only look provisional, are provider frames nothing reads.
+            { type: "raw", rawValue: { type: "opencode-provisional", id: "m:0" } },
+            { type: "raw", rawValue: { type: "message_start" } },
+            AISDKProvisional.part("m:0", "!"),
+            { type: "text-start", id: "m:0" },
+            { type: "text-delta", id: "m:0", delta: "Note!" },
+            { type: "text-end", id: "m:0" },
+            { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
+          ]),
+      }
+    })
+
+    const resolved = yield* aisdk.model(model("@ai-sdk/gateway"))
+    const events = Array.from(
+      yield* ai.stream(ai.request({ model: resolved, prompt: "Note" })).pipe(Stream.runCollect, Effect.provide(client)),
+    )
+
+    expect(events.filter((event) => event.type === "provisional-delta")).toEqual([
+      { type: "provisional-delta", id: "m:0", text: "Not" },
+      { type: "provisional-delta", id: "m:0", text: "e" },
+      { type: "provisional-delta", id: "m:0", text: "!" },
+    ])
+    const finish = events.find((event) => event.type === "finish")
+    expect(finish?.type === "finish" && finish.message?.content).toEqual([{ type: "text", text: "Note!" }])
   }),
 )
 

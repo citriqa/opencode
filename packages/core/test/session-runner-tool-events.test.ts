@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { Cause, Deferred, Effect, Exit, Fiber } from "effect"
 import { eq } from "drizzle-orm"
 import { StreamEvent } from "@opencode/ai/effect"
@@ -459,6 +459,89 @@ it.effect("publishes batched deltas before the next block starts", () =>
     })
   }),
 )
+
+describe("provisional text", () => {
+  const types = (published: ReadonlyArray<{ readonly type: string }>) =>
+    published.map((event) => event.type).filter((type) => type !== "session.step.started.1")
+
+  it.effect("streams as ephemeral reasoning deltas under the next reasoning ordinal, ahead of the decided part", () =>
+    Effect.gen(function* () {
+      const { published, publisher } = capture()
+      yield* publisher.publish(StreamEvent.reasoningStart({ id: "first" }))
+      yield* publisher.publish(StreamEvent.reasoningEnd({ id: "first", text: "Reasoning." }))
+      yield* publisher.publish(StreamEvent.provisionalDelta({ id: "held", text: "Thin" }))
+      yield* publisher.publish(StreamEvent.provisionalDelta({ id: "held", text: "king" }))
+      yield* TestClock.adjust("100 millis")
+      // Batched like any delta, and published under ordinal 1, the next reasoning part's.
+      expect(published.filter((event) => event.type === "session.reasoning.delta").map((event) => event.data)).toEqual([
+        expect.objectContaining({ ordinal: 1, delta: "Thinking" }),
+      ])
+      yield* publisher.publish(StreamEvent.provisionalDelta({ id: "held", text: " more" }))
+      yield* publisher.publish(StreamEvent.reasoningStart({ id: "held" }))
+      yield* publisher.publish(StreamEvent.reasoningDelta({ id: "held", text: "Thinking more" }))
+      yield* publisher.publish(StreamEvent.reasoningEnd({ id: "held" }))
+      expect(types(published)).toEqual([
+        "session.step.first-token.1",
+        "session.reasoning.started.1",
+        "session.reasoning.ended.1",
+        "session.reasoning.delta",
+        // The pending provisional chunk publishes before the decided part starts.
+        "session.reasoning.delta",
+        "session.reasoning.started.1",
+        "session.reasoning.delta",
+        "session.reasoning.ended.1",
+      ])
+      expect(published.filter((event) => event.type === "session.reasoning.delta").map((event) => event.data)).toEqual([
+        expect.objectContaining({ ordinal: 1, delta: "Thinking" }),
+        expect.objectContaining({ ordinal: 1, delta: " more" }),
+        expect.objectContaining({ ordinal: 1, delta: "Thinking more" }),
+      ])
+      expect(published.filter((event) => event.type === "session.reasoning.started.1").at(-1)?.data).toMatchObject({
+        ordinal: 1,
+      })
+      // Nothing stays open to publish later.
+      const count = published.length
+      yield* TestClock.adjust("1 second")
+      expect(published).toHaveLength(count)
+    }),
+  )
+
+  it.effect("ends before a decided text part, which leaves the reasoning ordinals untouched", () =>
+    Effect.gen(function* () {
+      const { published, publisher } = capture()
+      yield* publisher.publish(StreamEvent.provisionalDelta({ id: "held", text: "Note" }))
+      yield* publisher.publish(StreamEvent.textStart({ id: "held" }))
+      yield* publisher.publish(StreamEvent.textDelta({ id: "held", text: "Note" }))
+      yield* publisher.publish(StreamEvent.textEnd({ id: "held" }))
+      yield* publisher.publish(StreamEvent.reasoningStart({ id: "next" }))
+      yield* publisher.publish(StreamEvent.reasoningEnd({ id: "next", text: "Later." }))
+      expect(types(published)).toEqual([
+        "session.step.first-token.1",
+        "session.reasoning.delta",
+        "session.text.started.1",
+        "session.text.delta",
+        "session.text.ended.1",
+        "session.reasoning.started.1",
+        "session.reasoning.ended.1",
+      ])
+      expect(published.find((event) => event.type === "session.reasoning.delta")?.data).toMatchObject({ ordinal: 0 })
+      expect(published.find((event) => event.type === "session.reasoning.started.1")?.data).toMatchObject({
+        ordinal: 0,
+      })
+    }),
+  )
+
+  it.effect("counts as the step's first output and is flushed at the step's end without a durable event", () =>
+    Effect.gen(function* () {
+      const { published, publisher } = capture()
+      yield* publisher.publish(StreamEvent.provisionalDelta({ id: "held", text: "Cut" }))
+      expect(publisher.outputStarted()).toBe(true)
+      expect(published.filter((event) => event.type === "session.step.first-token.1")).toHaveLength(1)
+      yield* publisher.flush()
+      expect(types(published)).toEqual(["session.step.first-token.1", "session.reasoning.delta"])
+    }),
+  )
+})
 
 it.effect("retains new chunks and orders text-end behind an in-flight timer publication", () =>
   Effect.gen(function* () {

@@ -7,6 +7,7 @@ import { ClaudeUsage } from "./usage.js"
 import { ToolNames } from "../tools/names.js"
 import { ClaudeAgentError } from "./claude-agent-error.js"
 import { SignatureLabel } from "./signature-label.js"
+import { AISDKProvisional } from "../../../../aisdk-provisional.js"
 
 export type Warn = (message: string, fields: Record<string, unknown>) => void
 
@@ -115,7 +116,8 @@ export function make(tools: readonly LanguageModelV3FunctionTool[], warn: Warn, 
   const streamed = new Set<string>()
   const blocks = new Map<number, "text" | "reasoning">()
   // Streamed thinking blocks whose kind is not known yet. The signature that decides it arrives just before the
-  // block's end, so their text is held back until then.
+  // block's end, so their part is held back until then. Their text streams meanwhile as provisional parts with the
+  // same id, which the session shows live but never stores, so it need not appear all at once.
   const pending = new Map<number, { text: string; signature: string | undefined; afterThinking: boolean }>()
   let messageID = ""
   let model: string | undefined
@@ -170,8 +172,10 @@ export function make(tools: readonly LanguageModelV3FunctionTool[], warn: Warn, 
             if (block.text) parts.push({ type: "text-delta", id, delta: block.text })
             break
           }
-          if (block.type === "thinking")
+          if (block.type === "thinking") {
             pending.set(event.index, { text: block.thinking, signature: block.signature || undefined, afterThinking })
+            if (block.thinking) parts.push(AISDKProvisional.part(id, block.thinking))
+          }
           break
         }
         case "content_block_delta": {
@@ -185,6 +189,7 @@ export function make(tools: readonly LanguageModelV3FunctionTool[], warn: Warn, 
             const held = pending.get(event.index)
             if (held) {
               held.text += delta.thinking
+              parts.push(AISDKProvisional.part(id, delta.thinking))
               break
             }
             const kind = blocks.get(event.index)
