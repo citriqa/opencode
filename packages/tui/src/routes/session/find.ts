@@ -9,8 +9,8 @@ export type FindMatch = { messageID: string; partID: string; occurrence: number 
 export type FindRange = { start: number; end: number }
 
 /**
- * Searchable text in transcript order: prompts, assistant text and compaction summaries, not reasoning or tool
- * output.
+ * Searchable text in transcript order: prompts, assistant text and compaction errors, not reasoning, tool output or
+ * the collapsed compaction summaries.
  */
 export function findParts(rows: readonly SessionRow[], message: (messageID: string) => SessionMessageInfo | undefined) {
   return rows.flatMap((row): FindPart[] => {
@@ -18,10 +18,9 @@ export function findParts(rows: readonly SessionRow[], message: (messageID: stri
       const item = message(row.messageID)
       if (item?.type === "user") return item.text ? [{ messageID: item.id, partID: "message", text: item.text }] : []
       if (item?.type !== "compaction") return []
-      // CompactionMessage renders the trimmed summary, or the error of a compaction that failed but was not cancelled.
-      const text = (
-        item.status !== "failed" ? item.summary : item.error.type === "aborted" ? "" : item.error.message
-      ).trim()
+      // CompactionMessage collapses the summary and renders only the error of a compaction that failed but was not
+      // cancelled.
+      const text = (item.status === "failed" && item.error.type !== "aborted" ? item.error.message : "").trim()
       return text ? [{ messageID: item.id, partID: "message", text }] : []
     }
     if (row.type !== "part") return []

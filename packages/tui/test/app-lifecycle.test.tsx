@@ -662,10 +662,10 @@ test.each([80, 120])("completes custom Markdown and ordinary fences in a session
       frame.includes("initial") &&
       frame.includes("DiagramStart") &&
       frame.includes("DiagramEnd") &&
-      frame.includes("x\u00b2") &&
-      frame.includes("y\u00b2"),
+      frame.includes("x\u00b2"),
   )
   expect(streaming).toContain("Compaction")
+  expect(streaming).not.toContain("y\u00b2")
   expect(streaming).not.toContain("initial final")
   expect(streaming).not.toContain("MARKDOWN_END")
 
@@ -702,7 +702,7 @@ test.each([80, 120])("completes custom Markdown and ordinary fences in a session
   expect(frame).toContain("DiagramStart")
   expect(frame).toContain("DiagramEnd")
   expect(frame).toContain("x\u00b2")
-  expect(frame).toContain("y\u00b2")
+  expect(frame).not.toContain("y\u00b2")
   expect(frame).toContain("initial final")
   expect(frame).not.toContain("graph LR")
   expect(frame).not.toContain("x^2")
@@ -710,7 +710,7 @@ test.each([80, 120])("completes custom Markdown and ordinary fences in a session
   expect(frame).not.toContain("```")
 })
 
-test("a finished compaction summary shows a last line that streaming would hold back", async () => {
+test.each(["running", "completed"] as const)("a %s compaction keeps its summary collapsed", async (status) => {
   await using state = await tmpdir()
   const session = {
     id: "ses_compaction",
@@ -736,9 +736,8 @@ test("a finished compaction summary shows a last line that streaming would hold 
               id: "msg_compaction",
               type: "compaction",
               time: { created: 1 },
-              status: "completed",
+              status,
               reason: "manual",
-              // A streaming document holds a last line that may still become a table's header.
               summary: "SUMMARY_START\n\n| SUMMARY | END |",
             },
           ],
@@ -752,8 +751,9 @@ test("a finished compaction summary shows a last line that streaming would hold 
       return undefined
     },
   })
-  await setup.waitForFrame((frame) => frame.includes("SUMMARY_START"))
-  await setup.waitForFrame((frame) => frame.includes("SUMMARY | END"))
+  const frame = await setup.waitForFrame((frame) => frame.includes("Compaction"))
+  expect(frame).not.toContain("SUMMARY_START")
+  expect(frame).not.toContain("SUMMARY | END")
 })
 
 // Thinking "show" draws the thought as its own part; "hide" draws it in a thought group, opened with a click.

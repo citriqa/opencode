@@ -42,7 +42,7 @@ describe("find", () => {
     expect(findPattern("İStanbul")?.source).toBe(findPattern("İstanbul")?.source)
   })
 
-  test("searches prompts, assistant text and compaction summaries in transcript order, not reasoning or tools", () => {
+  test("searches prompts, assistant text and compaction errors in transcript order, not summaries, reasoning or tools", () => {
     const messages: Record<string, SessionMessageInfo> = {
       u1: { id: "u1", type: "user", text: "find the needle", time: { created: 1 } } as SessionMessageInfo,
       c1: {
@@ -61,6 +61,14 @@ describe("find", () => {
         error: { type: "aborted", message: "needle cancelled" },
         time: { created: 3 },
       } as unknown as SessionMessageInfo,
+      c3: {
+        id: "c3",
+        type: "compaction",
+        status: "failed",
+        reason: "manual",
+        error: { type: "provider", message: " needle failed " },
+        time: { created: 4 },
+      } as unknown as SessionMessageInfo,
       a1: {
         id: "a1",
         type: "assistant",
@@ -76,6 +84,7 @@ describe("find", () => {
       { type: "message", messageID: "u1" },
       { type: "message", messageID: "c1" },
       { type: "message", messageID: "c2" },
+      { type: "message", messageID: "c3" },
       { type: "part", ref: { messageID: "a1", partID: "reasoning:0" } },
       { type: "part", ref: { messageID: "a1", partID: "text:0" } },
       { type: "part", ref: { messageID: "a1", partID: "tool-1" } },
@@ -84,7 +93,7 @@ describe("find", () => {
     const parts = findParts(rows, (id) => messages[id])
     expect(parts).toEqual([
       { messageID: "u1", partID: "message", text: "find the needle" },
-      { messageID: "c1", partID: "message", text: "a needle summary" },
+      { messageID: "c3", partID: "message", text: "needle failed" },
       { messageID: "a1", partID: "text:0", text: "first needle" },
       { messageID: "a1", partID: "text:1", text: "second needle" },
     ])
@@ -342,7 +351,8 @@ test("Find highlights prompts and markdown, moves between matches, and clears on
   await app.waitFor(() => currentOn("foobar")[0] === "We use typescript, foobar.")
   app.mockInput.pressEscape()
   await app.waitForFrame((frame) => frame.includes("Demo Model"))
+  // The compaction summary is collapsed, so it is not searched.
   await search("haystack")
-  await app.waitForFrame((frame) => frame.includes("Find · 1 of 1"))
-  await app.waitFor(() => currentOn("haystack")[0] === "The haystack was summarized.")
+  await app.waitForFrame((frame) => frame.includes("No matches"))
+  expect(app.captureCharFrame()).not.toContain("The haystack was summarized.")
 })

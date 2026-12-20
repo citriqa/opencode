@@ -2503,8 +2503,9 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
   const plugins = usePlugin()
   const status = () => props.message.status
   const cancelled = () => props.message.status === "failed" && props.message.error.type === "aborted"
-  const text = () =>
-    props.message.status === "failed" ? (cancelled() ? "" : props.message.error.message) : props.message.summary
+  // The summary stays collapsed, streaming or done: it is the model's working notes for the next turn, long and of no
+  // use to read. Only the error of a compaction that failed shows, as the reason it has no summary.
+  const text = () => (props.message.status === "failed" && !cancelled() ? props.message.error.message : "")
   const content = createMemo(() => text().trim())
   const links = useSessionLinks()
   const math = useInlineMath()
