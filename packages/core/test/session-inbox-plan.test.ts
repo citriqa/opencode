@@ -11,7 +11,7 @@ const prompt = (name: string, delivery: SessionInbox.Delivery) =>
 const synthetic = (name: string, delivery: SessionInbox.Delivery) =>
   ({ id: SessionMessage.ID.make(`msg_${name}`), type: "synthetic", delivery }) as const
 const compaction = (name: string, delivery: SessionInbox.Delivery) =>
-  ({ id: SessionMessage.ID.make(`msg_${name}`), type: "compaction", delivery }) as const
+  ({ id: SessionMessage.ID.make(`msg_${name}`), type: "compaction", delivery, payload: {} }) as const
 const move = (name: string, delivery: SessionInbox.Delivery) =>
   ({
     id: SessionMessage.ID.make(`msg_${name}`),

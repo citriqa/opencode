@@ -2776,6 +2776,7 @@ function seedInbox(
     SessionInbox.Delivery | { readonly delivery: SessionInbox.Delivery; readonly type: "compaction" }
   >,
 ) {
+  const compactionPayload: SessionInbox.CompactionPayload = {}
   return database.db
     .insert(SessionInboxTable)
     .values(
@@ -2785,7 +2786,7 @@ function seedInbox(
           id: SessionMessage.ID.create(),
           session_id: sessionID,
           type: entry.type,
-          payload: entry.type === "user" ? { text: "queued prompt" } : {},
+          payload: entry.type === "user" ? { text: "queued prompt" } : compactionPayload,
           delivery: entry.delivery,
           enqueued_seq: index + 1,
         }

@@ -59,6 +59,11 @@ export interface SessionCompaction extends SessionContext {
    * provider's native compaction, which sends no prompt.
    */
   prompt?: string
+  /**
+   * Instructions the user gave `/compact` for this summary, if any. OpenCode appends them to `prompt` after the hooks
+   * run, whether or not a hook replaced it, so they are read-only here. Unset for an automatic compaction.
+   */
+  readonly instructions?: string
   /** Set to use this compaction and skip the model request. */
   result?: SessionCompactionResult
 }

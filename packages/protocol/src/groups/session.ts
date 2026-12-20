@@ -516,6 +516,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
         payload: Schema.Struct({
           id: SessionMessage.ID.pipe(Schema.optional),
           delivery: SessionInbox.Delivery.pipe(Schema.optional),
+          instructions: Schema.String.pipe(Schema.optional),
         }),
         success: Schema.Struct({ data: SessionInbox.Compaction }),
         error: [ConflictError, SessionNotFoundError],
@@ -524,7 +525,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           identifier: "session.compact",
           summary: "Compact session",
           description:
-            "Queue a summary of the session's history. Steers by default: it runs before the next model call, ahead of queued messages.",
+            "Queue a summary of the session's history. Steers by default: it runs before the next model call, ahead of queued messages. A session holds one queued compaction: a request with instructions that differ from the queued one's returns a conflict.",
         }),
       ),
     )

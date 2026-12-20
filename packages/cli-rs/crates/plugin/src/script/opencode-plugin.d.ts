@@ -3575,7 +3575,9 @@ declare module "opencode:plugin" {
     delivery: SessionInboxDelivery
   }
 
-  export type SessionInboxCompactionPayload = unknown
+  export type SessionInboxCompactionPayload = {
+    instructions?: string
+  }
 
   export type SessionInboxDelivered = _Event2<"session.inbox.delivered", {
     sessionID: SessionID
@@ -5903,6 +5905,7 @@ declare module "opencode:plugin" {
         sessionID: string
         id?: SessionMessageID | null
         delivery?: SessionInboxDelivery | null
+        instructions?: string | null
       }) => Promise<SessionInboxCompaction>
       context: (input: {
         sessionID: string

@@ -36,6 +36,7 @@ declare module "@opentui/keymap" {
       name: string
       aliases?: string[]
       arguments?: true
+      runOnSelect?: true
     }
   }
 }

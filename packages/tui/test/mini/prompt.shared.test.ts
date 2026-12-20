@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { measureEditText } from "@opentui/core"
 import {
+  compactInstructions,
   createPromptHistory,
   isCompactCommand,
   isExitCommand,
@@ -68,7 +69,16 @@ describe("run prompt shared", () => {
   test("recognizes only the compact command", () => {
     expect(isCompactCommand("/compact")).toBe(true)
     expect(isCompactCommand(" /COMPACT ")).toBe(true)
+    expect(isCompactCommand("/compact keep every path")).toBe(true)
     expect(isCompactCommand("/summarize")).toBe(false)
+    expect(isCompactCommand("/compacted")).toBe(false)
+  })
+
+  test("reads the instructions after the compact command", () => {
+    expect(compactInstructions("/compact")).toBeUndefined()
+    expect(compactInstructions(" /COMPACT   ")).toBeUndefined()
+    expect(compactInstructions("/compact keep every path")).toBe("keep every path")
+    expect(compactInstructions("/compact keep\nevery path ")).toBe("keep\nevery path")
   })
 })
 

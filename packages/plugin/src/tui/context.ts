@@ -430,6 +430,8 @@ export interface KeymapCommand {
     readonly aliases?: string[]
     /** Keeps the slash command in the prompt and passes its raw input to run. */
     readonly arguments?: true
+    /** With `arguments`, choosing the command in slash completion runs it at once, for one that needs no arguments. */
+    readonly runOnSelect?: true
   }
   /** Promotes the command in discovery UI. */
   readonly suggested?: boolean | (() => boolean)
