@@ -129,11 +129,18 @@ const layer = Layer.effect(
           kind: request.kind,
           model: ref,
         })).model
+        // The agent's `cache.ttl` replaces all three lifetimes of its model, so whichever one the session's kind
+        // would use, and background compaction measuring the cache's age, resolve to it.
+        const ttl = (yield* agents.get(request.agent))?.cache?.ttl
+        const forAgent = (resolved: Resolved): Resolved =>
+          ttl === undefined
+            ? resolved
+            : { ...resolved, cache: { ...resolved.cache, ttl, mainTtl: ttl, subagentTtl: ttl } }
         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
-          return yield* resolver.resolveModel(selected.info, selected.variant)
+          return forAgent(yield* resolver.resolveModel(selected.info, selected.variant))
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
         const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model) : undefined
-        if (resolved) return resolved
+        if (resolved) return forAgent(resolved)
         return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
       }),
     })

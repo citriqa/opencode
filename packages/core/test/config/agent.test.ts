@@ -121,6 +121,14 @@ permissions:
     }
   }
 
+  it.live("loads a Markdown agent's cache lifetime, alongside a legacy field, as a native file", () =>
+    Effect.gen(function* () {
+      // `tools` is a V1 field: without `cache` counting as native, the file is migrated as V1 and the lifetime is lost.
+      const agent = yield* loadMarkdownAgent("model: example/chat\ncache:\n  ttl: 1h\ntools:\n  edit: false")
+      expect(agent.cache).toEqual({ ttl: "1h" })
+    }),
+  )
+
   it.live("keeps Markdown legacy permission precedence in source order", () =>
     Effect.gen(function* () {
       const agent = yield* loadMarkdownAgent('permission:\n  "*": allow\n  bash: ask\n  edit: deny')
@@ -382,6 +390,7 @@ permissions: [{ action: edit, resource: "*", effect: deny }]`,
                 hidden: true,
                 color: "#ff6b6b",
                 steps: 12,
+                cache: { ttl: "1h" },
                 request: {
                   headers: { first: "one", shared: "first" },
                   body: { enabled: true, profile: "review", effort: "medium" },
@@ -418,6 +427,7 @@ permissions: [{ action: edit, resource: "*", effect: deny }]`,
         hidden: true,
         color: "#ff6b6b",
         steps: 12,
+        cache: { ttl: "1h" },
         model: { providerID: "anthropic", id: "claude-sonnet" },
       })
       expect(reviewer.request).toEqual({
