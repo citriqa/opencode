@@ -319,6 +319,9 @@ export function turn(sessionID: string, inboxID: string, ...events: OpenCodeEven
 export const textDelta = (sessionID: string, assistantMessageID: string, delta: string, ordinal = 0) =>
   ephemeralEvent("session.text.delta", { sessionID, assistantMessageID, ordinal, delta })
 
+export const reasoningStarted = (sessionID: string, assistantMessageID: string, ordinal = 0) =>
+  durableEvent("session.reasoning.started", { sessionID, assistantMessageID, ordinal })
+
 export const reasoningDelta = (sessionID: string, assistantMessageID: string, delta: string, ordinal = 0) =>
   ephemeralEvent("session.reasoning.delta", { sessionID, assistantMessageID, ordinal, delta })
 

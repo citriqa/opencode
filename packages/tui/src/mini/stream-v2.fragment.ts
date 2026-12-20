@@ -32,6 +32,11 @@ export function createFragmentReconciler() {
     value(fragment: FragmentRef) {
       return fragments.get(key(fragment))?.text
     },
+    /** Marks a fragment as known, from its started event, keeping any text already projected for it. */
+    open(fragment: FragmentRef) {
+      const id = key(fragment)
+      if (!fragments.has(id)) fragments.set(id, { text: "" })
+    },
     project(fragment: FragmentRef, text: string, visible: boolean): FragmentUpdate {
       const id = key(fragment)
       const current = fragments.get(id)

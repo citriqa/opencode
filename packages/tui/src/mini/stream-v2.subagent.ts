@@ -714,13 +714,14 @@ export function createSubagentTracker(input: SubagentTrackerInput): SubagentTrac
       return
     }
     if (event.type === "session.reasoning.started") {
+      child.fragments.open(fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal))
       return
     }
     if (event.type === "session.reasoning.delta") {
-      const update = child.fragments.delta(
-        fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal),
-        event.data.delta,
-      )
+      const fragment = fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal)
+      // Provisional text of an undecided block (see the root transport): the decided part's deltas repeat it.
+      if (child.fragments.value(fragment) === undefined) return
+      const update = child.fragments.delta(fragment, event.data.delta)
       if (!update) return
       if (!input.thinking) return
       setFrame(child, update.key, {

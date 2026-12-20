@@ -15,6 +15,7 @@ import {
   ephemeralEvent,
   failed,
   reasoningDelta,
+  reasoningStarted,
   shellNotice,
   stepEnded,
   succeeded,
@@ -95,8 +96,10 @@ const rows: Row[] = [
   {
     name: "streams text and reasoning with one message ID per reasoning ordinal",
     events: live(
+      reasoningStarted(root, "msg_a"),
       reasoningDelta(root, "msg_a", "think"),
       textDelta(root, "msg_a", "answer", 1),
+      reasoningStarted(root, "msg_a", 1),
       reasoningDelta(root, "msg_a", "more", 1),
     ),
     expected: {
@@ -104,6 +107,23 @@ const rows: Row[] = [
         { sessionUpdate: "agent_thought_chunk", messageId: "msg_a:reasoning:0", content: { text: "think" } },
         { sessionUpdate: "agent_message_chunk", messageId: "msg_a", content: { text: "answer" } },
         { sessionUpdate: "agent_thought_chunk", messageId: "msg_a:reasoning:1", content: { text: "more" } },
+      ],
+    },
+  },
+  {
+    // The server streams an undecided block as reasoning deltas without a start; the decided part repeats its text.
+    name: "sends a provisional thought only as the part it is decided to be",
+    events: live(
+      reasoningDelta(root, "msg_a", "Note"),
+      textDelta(root, "msg_a", "Note"),
+      reasoningDelta(root, "msg_a", "Thought"),
+      reasoningStarted(root, "msg_a"),
+      reasoningDelta(root, "msg_a", "Thought"),
+    ),
+    expected: {
+      updates: [
+        { sessionUpdate: "agent_message_chunk", messageId: "msg_a", content: { text: "Note" } },
+        { sessionUpdate: "agent_thought_chunk", messageId: "msg_a:reasoning:0", content: { text: "Thought" } },
       ],
     },
   },

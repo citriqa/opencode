@@ -56,6 +56,8 @@ export type TurnState = {
   /** Background shells that will wake their session, with the inbox ID of their notice once it is queued. */
   readonly shells: ReadonlyMap<string, string | undefined>
   readonly asks: ReadonlySet<string>
+  /** Reasoning parts whose start this turn saw, by `reasoningMessageID`; see `session.reasoning.delta`. */
+  readonly reasoning: ReadonlySet<string>
   readonly finish?: SessionMessage.Assistant["finish"]
   readonly usage?: { readonly turn: TokenUsage.Info; readonly last: TokenUsage.Info }
   readonly stepError?: SessionError.Error
@@ -93,6 +95,7 @@ export const initial: TurnState = {
   openChildren: new Set(),
   shells: new Map(),
   asks: new Set(),
+  reasoning: new Set(),
 }
 
 export function fold(state: TurnState, event: OpenCodeEvent, ctx: TurnContext): Folded {
@@ -329,15 +332,30 @@ function sessionEvent(state: TurnState, event: OpenCodeEvent, ctx: TurnContext, 
           content: { type: "text", text: event.data.delta },
         }),
       }
-    case "session.reasoning.delta":
+    case "session.reasoning.started":
+      return {
+        state: {
+          ...state,
+          reasoning: new Set(state.reasoning).add(
+            reasoningMessageID(event.data.assistantMessageID, event.data.ordinal),
+          ),
+        },
+        outputs: [],
+      }
+    case "session.reasoning.delta": {
+      const messageId = reasoningMessageID(event.data.assistantMessageID, event.data.ordinal)
+      // A delta with no start is provisional text of a block the server has not decided yet. Thought chunks cannot be
+      // taken back if it turns out to be text, so it waits for the decided part, whose deltas repeat it.
+      if (!state.reasoning.has(messageId)) return { state, outputs: [] }
       return {
         state,
         outputs: send({
           sessionUpdate: "agent_thought_chunk",
-          messageId: reasoningMessageID(event.data.assistantMessageID, event.data.ordinal),
+          messageId,
           content: { type: "text", text: event.data.delta },
         }),
       }
+    }
     case "session.tool.input.started":
       return {
         state: {
