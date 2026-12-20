@@ -53,6 +53,7 @@ export {
   ReasoningStart,
   ReasoningDelta,
   ReasoningEnd,
+  ProvisionalDelta,
   ToolInputStart,
   ToolInputDelta,
   ToolInputEnd,
