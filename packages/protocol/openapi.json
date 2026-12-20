@@ -28010,6 +28010,9 @@
           "ttl": {
             "$ref": "#/components/schemas/Provider.CacheTTL"
           },
+          "mainTtl": {
+            "$ref": "#/components/schemas/Provider.CacheTTL"
+          },
           "subagentTtl": {
             "$ref": "#/components/schemas/Provider.CacheTTL"
           },

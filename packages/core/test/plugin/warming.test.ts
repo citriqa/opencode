@@ -140,6 +140,15 @@ describe("WarmingPlugin interval", () => {
     }),
   )
 
+  it.effect("times warming from the main sessions' mainTtl rather than ttl", () =>
+    Effect.gen(function* () {
+      const warming = yield* run(true, { ttl: "1h", mainTtl: "5m", subagentTtl: "1h" })
+      yield* warming.turn
+      for (const minutes of [4, 4.5, 9]) yield* warming.at(minutes)
+      expect(warming.warms).toEqual([4.5, 9])
+    }),
+  )
+
   it.effect("doesn't warm a cache that outlives the warming window", () =>
     Effect.gen(function* () {
       const warming = yield* run(true, { ttl: "1h" })

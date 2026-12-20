@@ -334,20 +334,21 @@ provider setting.
 }
 ```
 
-Subagent sessions use `settings.cache.subagentTtl` instead when it is set, and `ttl` otherwise. Short-lived subagents
-rarely reuse their cache, so a long lifetime for the main session can stay at the cheaper default for them:
+Main sessions use `settings.cache.mainTtl` instead when it is set, and subagent sessions `settings.cache.subagentTtl`.
+Each falls back to `ttl`, and a session whose settings name none sends no lifetime. Short-lived subagents rarely reuse
+their cache, so a long lifetime for main sessions alone avoids paying the higher write price for theirs:
 
 ```jsonc title="opencode.jsonc"
 {
   "providers": {
     "anthropic": {
-      "settings": { "cache": { "ttl": "1h", "subagentTtl": "5m" } },
+      "settings": { "cache": { "mainTtl": "1h" } },
     },
   },
 }
 ```
 
-`ttl` and `subagentTtl` take a number and a unit: `ms`, `s`, `m`, `h` or `d`, such as `"5m"`, `"1h"` or `"24h"`.
+`ttl`, `mainTtl` and `subagentTtl` take a number and a unit: `ms`, `s`, `m`, `h` or `d`, such as `"5m"`, `"1h"` or `"24h"`.
 OpenCode sends them as given, so use a value the provider accepts:
 
 | API | Where the lifetime goes |

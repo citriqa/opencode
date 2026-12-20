@@ -8,6 +8,7 @@ import { ConfigWarming } from "@opencode/schema/config/warming"
 import { withoutParentSpan } from "@opencode/util/observability/tracing"
 import { Cause, Clock, Data, Deferred, Duration, Effect, FiberMap, Option, Schema, Stream } from "effect"
 import { Config } from "../config.js"
+import { cacheTTL } from "../provider.js"
 import { resolveModel } from "./optimize.js"
 
 const decodeWarming = Schema.decodeUnknownOption(ConfigWarming.Warming)
@@ -59,7 +60,8 @@ export const Plugin = define({
         ...(typeof local === "object" ? local : {}),
       }
       const { duration } = settings
-      const ttl = parseTTL(cache?.ttl)
+      // Subagent sessions are not warmed, so the lifetime is the main sessions' one.
+      const ttl = parseTTL(cacheTTL(cache, false))
       // "auto" pings at 90% of the cache's lifetime, so it lands before the cache expires.
       const interval =
         settings.interval === "auto" ? (ttl ? Duration.times(ttl, 0.9) : fallbackInterval) : settings.interval

@@ -67,11 +67,15 @@ export const CacheWarming = Schema.Union([
 export type CacheWarming = typeof CacheWarming.Type
 
 /**
- * Prompt-cache settings. `ttl` and `subagentTtl` are sent to the provider as given; each provider accepts its own set.
- * A subagent session uses `subagentTtl`, or `ttl` when that is unset.
+ * Prompt-cache settings. `ttl`, `mainTtl` and `subagentTtl` are sent to the provider as given; each provider accepts
+ * its own set. A main session uses `mainTtl` and a subagent session `subagentTtl`; each uses `ttl` when its own is
+ * unset.
  */
 export const Cache = Schema.Struct({
   ttl: CacheTTL.pipe(optional),
+  mainTtl: CacheTTL.pipe(optional).annotate({
+    description: "Cache lifetime for main sessions; they use ttl when unset",
+  }),
   subagentTtl: CacheTTL.pipe(optional).annotate({
     description: "Cache lifetime for subagent sessions; they use ttl when unset",
   }),
