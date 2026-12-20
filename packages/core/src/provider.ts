@@ -322,9 +322,9 @@ export type Compaction = Provider.Compaction
 export const Cache = Provider.Cache
 export type Cache = Provider.Cache
 
-/** The cache lifetime a session requests: a subagent's `subagentTtl` when set, otherwise `ttl`. */
+/** The cache lifetime a session requests: `subagentTtl` for a subagent, `mainTtl` for a main session, else `ttl`. */
 export const cacheTTL = (cache: Cache | undefined, subagent: boolean) =>
-  subagent ? (cache?.subagentTtl ?? cache?.ttl) : cache?.ttl
+  (subagent ? cache?.subagentTtl : cache?.mainTtl) ?? cache?.ttl
 
 export const Transport = Provider.Transport
 export type Transport = Provider.Transport

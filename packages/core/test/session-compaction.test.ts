@@ -1939,7 +1939,7 @@ it.effect("a background summary waits for a response whose prompt is still cache
     ]
     const summarizedAfterBreak = (
       sessionID: string,
-      cache?: { readonly ttl?: "1h"; readonly subagentTtl?: "5m" },
+      cache?: { readonly ttl?: "1h"; readonly mainTtl?: "1h"; readonly subagentTtl?: "5m" },
       parentID?: Session.ID,
     ) =>
       Effect.gen(function* () {
@@ -1965,11 +1965,18 @@ it.effect("a background summary waits for a response whose prompt is still cache
     expect(yield* summarizedAfterBreak("ses_precompute_cold")).toContain("Third question")
     // A model that keeps its cache for an hour summarizes the older response right away.
     expect(yield* summarizedAfterBreak("ses_precompute_hour", { ttl: "1h" })).not.toContain("Third question")
-    // A subagent session's cache lasts as long as its own ttl, not the main sessions' hour.
+    // A main session's cache lasts as long as mainTtl, a subagent session's as long as subagentTtl, and without
+    // a setting of its own as ttl, which leaves the default five minutes when unset.
     const parent = yield* insertSession(Session.ID.make("ses_precompute_parent"))
-    const cache = { ttl: "1h", subagentTtl: "5m" } as const
+    const cache = { mainTtl: "1h", subagentTtl: "5m" } as const
     expect(yield* summarizedAfterBreak("ses_precompute_main", cache)).not.toContain("Third question")
     expect(yield* summarizedAfterBreak("ses_precompute_child", cache, parent.id)).toContain("Third question")
+    expect(yield* summarizedAfterBreak("ses_precompute_child_ttl", { ttl: "1h" }, parent.id)).not.toContain(
+      "Third question",
+    )
+    expect(yield* summarizedAfterBreak("ses_precompute_child_main", { mainTtl: "1h" }, parent.id)).toContain(
+      "Third question",
+    )
   }),
 )
 

@@ -5895,15 +5895,29 @@ describe("SessionRunnerLLM", () => {
     expect(s.requests[0]?.affinity).toBe(parentID)
   })
 
-  scenario("requests the model's cache ttl in a main session", function* (s) {
+  scenario("a main session requests mainTtl, not ttl or subagentTtl", function* (s) {
+    s.cache = { ttl: "24h", mainTtl: "1h", subagentTtl: "5m" }
+    yield* s.runPrompt("Run main request")
+
+    expect(s.requests[0]?.cache).toEqual({ ttl: "1h" })
+  })
+
+  scenario("a main session requests ttl without a mainTtl", function* (s) {
     s.cache = { ttl: "1h", subagentTtl: "5m" }
     yield* s.runPrompt("Run main request")
 
     expect(s.requests[0]?.cache).toEqual({ ttl: "1h" })
   })
 
-  scenario("requests the subagent cache ttl in a child session", function* (s) {
-    s.cache = { ttl: "1h", subagentTtl: "5m" }
+  scenario("a main session requests no ttl when only subagentTtl is set", function* (s) {
+    s.cache = { subagentTtl: "5m" }
+    yield* s.runPrompt("Run main request")
+
+    expect(s.requests[0]?.cache).toBeUndefined()
+  })
+
+  scenario("a child session requests subagentTtl, not ttl or mainTtl", function* (s) {
+    s.cache = { ttl: "24h", mainTtl: "1h", subagentTtl: "5m" }
     yield* s.db
       .update(SessionTable)
       .set({ parent_id: Session.ID.make("ses_runner_parent") })
@@ -5915,8 +5929,8 @@ describe("SessionRunnerLLM", () => {
     expect(s.requests[0]?.cache).toEqual({ ttl: "5m" })
   })
 
-  scenario("a child session requests the cache ttl without a subagent one", function* (s) {
-    s.cache = { ttl: "1h" }
+  scenario("a child session requests ttl without a subagentTtl", function* (s) {
+    s.cache = { ttl: "1h", mainTtl: "5m" }
     yield* s.db
       .update(SessionTable)
       .set({ parent_id: Session.ID.make("ses_runner_parent") })
@@ -5926,6 +5940,19 @@ describe("SessionRunnerLLM", () => {
     yield* s.runPrompt("Run child request")
 
     expect(s.requests[0]?.cache).toEqual({ ttl: "1h" })
+  })
+
+  scenario("a child session requests no ttl when only mainTtl is set", function* (s) {
+    s.cache = { mainTtl: "1h" }
+    yield* s.db
+      .update(SessionTable)
+      .set({ parent_id: Session.ID.make("ses_runner_parent") })
+      .where(eq(SessionTable.id, sessionID))
+      .run()
+      .pipe(Effect.orDie)
+    yield* s.runPrompt("Run child request")
+
+    expect(s.requests[0]?.cache).toBeUndefined()
   })
 
   scenario("runs different sessions concurrently", function* (s) {
