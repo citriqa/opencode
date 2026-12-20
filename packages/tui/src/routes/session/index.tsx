@@ -2509,10 +2509,11 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
   const cancelled = () => props.message.status === "failed" && props.message.error.type === "aborted"
   const summary = createMemo(() => (props.message.status === "failed" ? "" : props.message.summary.trim()))
   // The summary is the model's working notes for the next turn, long and of little use to read, so it starts
-  // collapsed, streaming or done, and a click on the header line opens it. The error of a compaction that failed
+  // collapsed, streaming or done, and a click on the header line opens it, a click on the header or the text closes it. The error of a compaction that failed
   // always shows, as the reason it has no summary.
   const [expanded, setExpanded] = createSignal(false)
   const [hover, setHover] = createSignal(false)
+  const [bodyHover, setBodyHover] = createSignal(false)
   const text = () =>
     props.message.status === "failed" ? (cancelled() ? "" : props.message.error.message) : expanded() ? summary() : ""
   const content = createMemo(() => text().trim())
@@ -2583,11 +2584,20 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
       <Show when={content()}>
         <box
           paddingTop={1}
-          paddingLeft={3}
-          // The padding left of the text collapses an opened summary, as the left edge of a block does.
-          onMouseUp={(event) => {
+          // The border is the first of the text's three columns; it shows under the pointer, as a block's does,
+          // to tell that a click closes the summary.
+          paddingLeft={2}
+          border={["left"]}
+          customBorderChars={SplitBorder.customBorderChars}
+          borderColor={bodyHover() ? theme.text.muted : theme.background.base}
+          onMouseOver={() => summary() && setBodyHover(true)}
+          onMouseOut={() => setBodyHover(false)}
+          // A click anywhere in an opened summary collapses it, so a long one need not be scrolled back to its
+          // header. Unlike a command or edit block, the text has no expansion of its own to protect; selecting
+          // it leaves it open, and a session link opens its session without reaching here.
+          onMouseUp={() => {
             if (!summary() || renderer.getSelection()?.getSelectedText()) return
-            if (event.x - (event.currentTarget?.x ?? 0) < 3) toggle()
+            toggle()
           }}
         >
           <markdown

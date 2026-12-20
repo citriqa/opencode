@@ -762,15 +762,16 @@ test.each(["running", "completed"] as const)("a %s compaction's summary starts c
   await setup.mockMouse.click(10, rowOf("Compaction"))
   await setup.waitForFrame((frame) => !frame.includes("SUMMARY_START"))
 
-  // The padding left of the opened text closes it too; a click on the text does not.
+  // A click on the opened text closes it, and so does one on the padding left of it; a selection leaves it open.
   await setup.mockMouse.click(10, rowOf("Compaction"))
   await setup.waitForFrame((frame) => frame.includes("SUMMARY_START"))
   const row = rowOf("SUMMARY_START")
   const column = setup.captureCharFrame().split("\n")[row].indexOf("SUMMARY_START")
   setup.renderer.clearSelection()
   await setup.mockMouse.click(column + 2, row)
-  await setup.waitForVisualIdle({ quietFrames: 3 })
-  expect(setup.captureCharFrame()).toContain("SUMMARY_START")
+  await setup.waitForFrame((frame) => !frame.includes("SUMMARY_START"))
+  await setup.mockMouse.click(10, rowOf("Compaction"))
+  await setup.waitForFrame((frame) => frame.includes("SUMMARY_START"))
   setup.renderer.clearSelection()
   await setup.mockMouse.click(column - 1, row)
   await setup.waitForFrame((frame) => !frame.includes("SUMMARY_START"))
