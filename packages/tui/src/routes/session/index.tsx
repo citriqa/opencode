@@ -2501,16 +2501,32 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
   const theme = useTheme()
   const { currentSyntax: syntax } = useThemes()
   const plugins = usePlugin()
+  const renderer = useRenderer()
   const status = () => props.message.status
   const cancelled = () => props.message.status === "failed" && props.message.error.type === "aborted"
-  // The summary stays collapsed, streaming or done: it is the model's working notes for the next turn, long and of no
-  // use to read. Only the error of a compaction that failed shows, as the reason it has no summary.
-  const text = () => (props.message.status === "failed" && !cancelled() ? props.message.error.message : "")
+  const summary = createMemo(() => (props.message.status === "failed" ? "" : props.message.summary.trim()))
+  // The summary is the model's working notes for the next turn, long and of little use to read, so it starts
+  // collapsed, streaming or done, and a click on the header line opens it. The error of a compaction that failed
+  // always shows, as the reason it has no summary.
+  const [expanded, setExpanded] = createSignal(false)
+  const [hover, setHover] = createSignal(false)
+  const text = () =>
+    props.message.status === "failed" ? (cancelled() ? "" : props.message.error.message) : expanded() ? summary() : ""
   const content = createMemo(() => text().trim())
+  let root: BoxRenderable | undefined
+  const toggle = () => {
+    if (root) ctx.keepTopInView(root)
+    setExpanded((value) => !value)
+  }
   const links = useSessionLinks()
   const math = useInlineMath()
   const find = useFindHighlight(() => ({ messageID: props.message.id, partID: "message", text: content() }))
-  const color = () => (status() === "failed" && !cancelled() ? theme.text.feedback.error.base : theme.text.muted)
+  const color = () =>
+    status() === "failed" && !cancelled()
+      ? theme.text.feedback.error.base
+      : hover() && summary()
+        ? theme.text.base
+        : theme.text.muted
   // Usage of the compaction request itself; the resulting context size only shows on the next assistant step.
   const usage = () => {
     if (props.message.status === "running" || !props.message.tokens) return
@@ -2521,10 +2537,22 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
     return `${Locale.number(input)} in · ${Locale.number(output)} out`
   }
   return (
-    <box>
-      <box flexDirection="row" alignItems="center">
+    <box ref={root}>
+      <box
+        flexDirection="row"
+        alignItems="center"
+        onMouseOver={() => summary() && setHover(true)}
+        onMouseOut={() => setHover(false)}
+        onMouseUp={() => {
+          if (!summary() || renderer.getSelection()?.getSelectedText()) return
+          toggle()
+        }}
+      >
         <box border={["top"]} borderColor={color()} flexGrow={1} />
         <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1}>
+          <Show when={summary()}>
+            <text fg={color()}>{expanded() ? "−" : "+"}</text>
+          </Show>
           <Switch>
             <Match when={status() === "running"}>
               <Show when={ctx.config.animations ?? true} fallback={<text fg={color()}>⋯</text>}>
@@ -2550,7 +2578,15 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
         <box border={["top"]} borderColor={color()} flexGrow={1} />
       </box>
       <Show when={content()}>
-        <box paddingTop={1} paddingLeft={3}>
+        <box
+          paddingTop={1}
+          paddingLeft={3}
+          // The padding left of the text collapses an opened summary, as the left edge of a block does.
+          onMouseUp={(event) => {
+            if (!summary() || renderer.getSelection()?.getSelectedText()) return
+            if (event.x - (event.currentTarget?.x ?? 0) < 3) toggle()
+          }}
+        >
           <markdown
             ref={(renderable) => {
               links(renderable)

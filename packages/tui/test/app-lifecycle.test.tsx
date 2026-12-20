@@ -710,7 +710,7 @@ test.each([80, 120])("completes custom Markdown and ordinary fences in a session
   expect(frame).not.toContain("```")
 })
 
-test.each(["running", "completed"] as const)("a %s compaction keeps its summary collapsed", async (status) => {
+test.each(["running", "completed"] as const)("a %s compaction's summary starts collapsed and opens", async (status) => {
   await using state = await tmpdir()
   const session = {
     id: "ses_compaction",
@@ -754,6 +754,26 @@ test.each(["running", "completed"] as const)("a %s compaction keeps its summary 
   const frame = await setup.waitForFrame((frame) => frame.includes("Compaction"))
   expect(frame).not.toContain("SUMMARY_START")
   expect(frame).not.toContain("SUMMARY | END")
+  const rowOf = (text: string) => setup.captureCharFrame().split("\n").findIndex((line) => line.includes(text))
+
+  // A click on the header line opens it, and again closes it.
+  await setup.mockMouse.click(10, rowOf("Compaction"))
+  await setup.waitForFrame((frame) => frame.includes("SUMMARY_START"))
+  await setup.mockMouse.click(10, rowOf("Compaction"))
+  await setup.waitForFrame((frame) => !frame.includes("SUMMARY_START"))
+
+  // The padding left of the opened text closes it too; a click on the text does not.
+  await setup.mockMouse.click(10, rowOf("Compaction"))
+  await setup.waitForFrame((frame) => frame.includes("SUMMARY_START"))
+  const row = rowOf("SUMMARY_START")
+  const column = setup.captureCharFrame().split("\n")[row].indexOf("SUMMARY_START")
+  setup.renderer.clearSelection()
+  await setup.mockMouse.click(column + 2, row)
+  await setup.waitForVisualIdle({ quietFrames: 3 })
+  expect(setup.captureCharFrame()).toContain("SUMMARY_START")
+  setup.renderer.clearSelection()
+  await setup.mockMouse.click(column - 1, row)
+  await setup.waitForFrame((frame) => !frame.includes("SUMMARY_START"))
 })
 
 // Thinking "show" draws the thought as its own part; "hide" draws it in a thought group, opened with a click.
