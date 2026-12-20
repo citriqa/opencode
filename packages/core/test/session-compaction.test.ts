@@ -1937,13 +1937,17 @@ it.effect("a background summary waits for a response whose prompt is still cache
       textUser("Third question"),
       measured("Third answer", 160_000, created),
     ]
-    const summarizedAfterBreak = (sessionID: string, ttl?: "1h") =>
+    const summarizedAfterBreak = (
+      sessionID: string,
+      cache?: { readonly ttl?: "1h"; readonly subagentTtl?: "5m" },
+      parentID?: Session.ID,
+    ) =>
       Effect.gen(function* () {
         requests = []
-        const session = yield* insertSession(Session.ID.make(sessionID))
+        const session = yield* insertSession(Session.ID.make(sessionID), { parent_id: parentID })
         const context = (messages: readonly SessionMessage.Info[]) => ({
           ...loaded(session, messages),
-          model: { ...resolved, ...(ttl ? { cache: { ttl } } : {}) },
+          model: { ...resolved, ...(cache ? { cache } : {}) },
         })
         const now = DateTime.toEpochMillis(yield* DateTime.now)
         // The latest response was written ten minutes ago; then a new one arrives.
@@ -1960,7 +1964,12 @@ it.effect("a background summary waits for a response whose prompt is still cache
     // Past the default five-minute cache, the summary starts from the next response instead.
     expect(yield* summarizedAfterBreak("ses_precompute_cold")).toContain("Third question")
     // A model that keeps its cache for an hour summarizes the older response right away.
-    expect(yield* summarizedAfterBreak("ses_precompute_hour", "1h")).not.toContain("Third question")
+    expect(yield* summarizedAfterBreak("ses_precompute_hour", { ttl: "1h" })).not.toContain("Third question")
+    // A subagent session's cache lasts as long as its own ttl, not the main sessions' hour.
+    const parent = yield* insertSession(Session.ID.make("ses_precompute_parent"))
+    const cache = { ttl: "1h", subagentTtl: "5m" } as const
+    expect(yield* summarizedAfterBreak("ses_precompute_main", cache)).not.toContain("Third question")
+    expect(yield* summarizedAfterBreak("ses_precompute_child", cache, parent.id)).toContain("Third question")
   }),
 )
 

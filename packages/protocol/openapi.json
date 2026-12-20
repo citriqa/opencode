@@ -26903,6 +26903,9 @@
           "ttl": {
             "$ref": "#/components/schemas/Provider.CacheTTL"
           },
+          "subagentTtl": {
+            "$ref": "#/components/schemas/Provider.CacheTTL"
+          },
           "warming": {
             "$ref": "#/components/schemas/Provider.CacheWarming"
           }

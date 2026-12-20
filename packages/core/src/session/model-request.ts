@@ -38,6 +38,7 @@ import { Mime } from "../mime.js"
 import { Pdf } from "../pdf.js"
 import { Permission } from "../permission.js"
 import { PluginHooks } from "../plugin/hooks.js"
+import { Provider } from "../provider.js"
 import { QuestionTool } from "../tool/plugin/question.js"
 import { Tool } from "../tool.js"
 import { SessionAffinity } from "./affinity.js"
@@ -499,6 +500,7 @@ export const layer = Layer.effect(
       ) as GenerationOptionsFields
       const native = Object.fromEntries(entries.filter(([k]) => !Object.hasOwn(GenerationOptions.fields, k)))
       const affinity = SessionAffinity.get(session)
+      const cacheTTL = Provider.cacheTTL(model.cache, session.parentID !== undefined)
       const base = ai.request({
         model: model.model,
         http: {
@@ -516,7 +518,7 @@ export const layer = Layer.effect(
         },
         // TODO: Persist cache lineage so nested forks reuse the root session's cache key.
         affinity: /^ses_[0-9a-f]{64}$/.test(affinity) ? affinity.slice(4) : affinity,
-        cache: model.cache?.ttl === undefined ? undefined : { ttl: model.cache.ttl },
+        cache: cacheTTL === undefined ? undefined : { ttl: cacheTTL },
         system: shaped.system,
         messages: boundMedia(
           unsupportedParts(

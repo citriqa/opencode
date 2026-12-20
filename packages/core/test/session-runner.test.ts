@@ -249,6 +249,7 @@ const makeRunnerState = (compaction?: SessionRunnerModel.Resolved["compaction"])
   return {
     currentModel: model,
     compaction,
+    cache: undefined as SessionRunnerModel.Resolved["cache"],
     modelResolveHook: resolvesModel,
     systemBaseline: "Initial context",
     systemRemoved: false,
@@ -384,6 +385,7 @@ const layer = Layer.unwrap(
               limit: modelLimits.get(String(selected.id)) ?? defaultModelLimit,
               variant: session.model?.variant,
               compaction: state.compaction,
+              cache: state.cache,
             })
           }),
         ),
@@ -5891,6 +5893,39 @@ describe("SessionRunnerLLM", () => {
       "x-opencode-session": parentID,
     })
     expect(s.requests[0]?.affinity).toBe(parentID)
+  })
+
+  scenario("requests the model's cache ttl in a main session", function* (s) {
+    s.cache = { ttl: "1h", subagentTtl: "5m" }
+    yield* s.runPrompt("Run main request")
+
+    expect(s.requests[0]?.cache).toEqual({ ttl: "1h" })
+  })
+
+  scenario("requests the subagent cache ttl in a child session", function* (s) {
+    s.cache = { ttl: "1h", subagentTtl: "5m" }
+    yield* s.db
+      .update(SessionTable)
+      .set({ parent_id: Session.ID.make("ses_runner_parent") })
+      .where(eq(SessionTable.id, sessionID))
+      .run()
+      .pipe(Effect.orDie)
+    yield* s.runPrompt("Run child request")
+
+    expect(s.requests[0]?.cache).toEqual({ ttl: "5m" })
+  })
+
+  scenario("a child session requests the cache ttl without a subagent one", function* (s) {
+    s.cache = { ttl: "1h" }
+    yield* s.db
+      .update(SessionTable)
+      .set({ parent_id: Session.ID.make("ses_runner_parent") })
+      .where(eq(SessionTable.id, sessionID))
+      .run()
+      .pipe(Effect.orDie)
+    yield* s.runPrompt("Run child request")
+
+    expect(s.requests[0]?.cache).toEqual({ ttl: "1h" })
   })
 
   scenario("runs different sessions concurrently", function* (s) {

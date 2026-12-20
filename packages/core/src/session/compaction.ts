@@ -24,6 +24,7 @@ import { aiClient } from "../effect/app-node-platform.js"
 import { Flag } from "../flag.js"
 import { Job } from "../job.js"
 import { Model } from "../model.js"
+import { Provider } from "../provider.js"
 import { State } from "../state.js"
 import { Token } from "../util/token.js"
 import { SessionCompactionBackground } from "./compaction-background.js"
@@ -413,7 +414,8 @@ export const layer = Layer.effect(
       // The same once the latest response is older than the cache lifetime, as when the user comes back from a
       // break: the summary would write the whole prefix again, at the same time as the next request.
       const age = (yield* Clock.currentTimeMillis) - DateTime.toEpochMillis(anchor.time.created)
-      if (age > cacheLifetime(context.model.cache?.ttl) - CACHE_MARGIN) return
+      const ttl = Provider.cacheTTL(context.model.cache, context.session.parentID !== undefined)
+      if (age > cacheLifetime(ttl) - CACHE_MARGIN) return
 
       const model = yield* selectModel(context, settings.buffer, false)
       const usage: SessionUsage.Recorded[] = []

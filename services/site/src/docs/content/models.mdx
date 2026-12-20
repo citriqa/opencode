@@ -334,8 +334,21 @@ provider setting.
 }
 ```
 
-`ttl` takes a number and a unit: `ms`, `s`, `m`, `h` or `d`, such as `"5m"`, `"1h"` or `"24h"`. OpenCode sends it as
-given, so use a value the provider accepts:
+Subagent sessions use `settings.cache.subagentTtl` instead when it is set, and `ttl` otherwise. Short-lived subagents
+rarely reuse their cache, so a long lifetime for the main session can stay at the cheaper default for them:
+
+```jsonc title="opencode.jsonc"
+{
+  "providers": {
+    "anthropic": {
+      "settings": { "cache": { "ttl": "1h", "subagentTtl": "5m" } },
+    },
+  },
+}
+```
+
+`ttl` and `subagentTtl` take a number and a unit: `ms`, `s`, `m`, `h` or `d`, such as `"5m"`, `"1h"` or `"24h"`.
+OpenCode sends them as given, so use a value the provider accepts:
 
 | API | Where the lifetime goes |
 | --- | --- |
