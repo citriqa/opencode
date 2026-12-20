@@ -3098,7 +3098,7 @@ function CompactTool(props: ToolProps & { display: string; full: () => JSX.Eleme
             onClick={toggle}
             onErrorClick={toggle}
           >
-            {Locale.truncateWidth(props.display === "shell" ? label().slice(2) : label(), Math.max(8, ctx.width - 6))}
+            {Locale.truncateWidth(label().replace(/^\$ /, ""), Math.max(8, ctx.width - 6))}
           </InlineTool>
         }
       >
