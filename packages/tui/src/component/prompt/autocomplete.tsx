@@ -66,6 +66,8 @@ export type AutocompleteOption = {
   description?: string
   isDirectory?: boolean
   onSelect?: () => void
+  /** What Tab does instead of `onSelect`: a command that runs on select inserts itself, to wait for arguments. */
+  onComplete?: () => void
   path?: string
   absolute?: string
   destructive?: { id: string; confirm: string; run: () => void }
@@ -624,6 +626,7 @@ export function Autocomplete(props: {
           aliases: slash.aliases,
           description: command.description ?? command.title,
           onSelect: slash.arguments && !slash.runOnSelect ? () => insertSlash(slash.name) : command.run,
+          onComplete: slash.arguments ? () => insertSlash(slash.name) : undefined,
         },
       ]
     })
@@ -770,15 +773,17 @@ export function Autocomplete(props: {
     setStore("selected", selected)
   }
 
-  function select() {
+  // `complete` is Tab: it completes the text for the user to continue, where Enter selects, which may run the command.
+  function select(complete = false) {
     const selected = options()[store.selected]
     if (!selected) return
+    const choose = complete ? (selected.onComplete ?? selected.onSelect) : selected.onSelect
     if (store.visible !== "directory") {
       hide(true)
-      selected.onSelect?.()
+      choose?.()
       return
     }
-    selected.onSelect?.()
+    choose?.()
     setDismissedValue(props.input().plainText)
     hide(true)
   }
@@ -879,7 +884,7 @@ export function Autocomplete(props: {
             return
           }
 
-          select()
+          select(true)
         },
       },
       {
