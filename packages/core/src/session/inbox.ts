@@ -83,12 +83,18 @@ const decodeStoredUser = Schema.decodeUnknownSync(SessionStored.UserPayload)
 const encodeStoredUser = Schema.encodeSync(SessionStored.UserPayload)
 const decodeSynthetic = Schema.decodeUnknownSync(SyntheticPayload)
 const encodeSynthetic = Schema.encodeSync(SyntheticPayload)
+const decodeCompaction = Schema.decodeUnknownSync(CompactionPayload)
 const encodeCompaction = Schema.encodeSync(CompactionPayload)
 const decodeMove = Schema.decodeUnknownSync(MovePayload)
 const encodeMove = Schema.encodeSync(MovePayload)
 type PendingRef = { readonly id: SessionMessage.ID; readonly sessionID: SessionSchema.ID }
 
 export class LifecycleConflict extends Schema.TaggedError<LifecycleConflict>()("SessionInbox.LifecycleConflict", {
+  id: SessionMessage.ID,
+}) {}
+
+/** A compaction with other instructions is already pending: a session holds one, so this request is refused, not merged. */
+export class CompactionPending extends Schema.TaggedError<CompactionPending>()("SessionInbox.CompactionPending", {
   id: SessionMessage.ID,
 }) {}
 
@@ -229,13 +235,19 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     readonly id: SessionMessage.ID
     readonly sessionID: SessionSchema.ID
     readonly delivery: Delivery
+    readonly instructions?: string
   }) {
     return yield* serialized(
       input.sessionID,
       Effect.gen(function* () {
         const exact = yield* find(db, input.id)
         if (exact) {
-          if (exact.type === "compaction" && exact.sessionID === input.sessionID) return exact
+          if (
+            exact.type === "compaction" &&
+            exact.sessionID === input.sessionID &&
+            exact.payload.instructions === input.instructions
+          )
+            return exact
           return yield* new LifecycleConflict({ id: input.id })
         }
         if (yield* promotedFromMessage(db, input.sessionID, input.id, input.delivery))
@@ -250,13 +262,20 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
           .pipe(Effect.orDie)
         if (pending) {
           const item = fromRow(pending)
-          if (item.type === "compaction") return item
-          return yield* Effect.die(new Error(`Expected pending compaction ${pending.id}`))
+          if (item.type !== "compaction")
+            return yield* Effect.die(new Error(`Expected pending compaction ${pending.id}`))
+          if (input.instructions !== undefined && input.instructions !== item.payload.instructions)
+            return yield* new CompactionPending({ id: item.id })
+          return item
         }
         return yield* admit({
           id: input.id,
           sessionID: input.sessionID,
-          item: { type: "compaction", payload: {}, delivery: input.delivery },
+          item: {
+            type: "compaction",
+            payload: input.instructions === undefined ? {} : { instructions: input.instructions },
+            delivery: input.delivery,
+          },
         })
       }),
     )
@@ -490,9 +509,14 @@ export type Prompt = {
   readonly delivery: Delivery
 }
 
-/** A pending control the runner handles itself; only a move's payload is read. */
+/** A pending control the runner handles itself; only a compaction's and a move's payloads are read. */
 export type Control =
-  | { readonly id: SessionMessage.ID; readonly type: "compaction"; readonly delivery: Delivery }
+  | {
+      readonly id: SessionMessage.ID
+      readonly type: "compaction"
+      readonly delivery: Delivery
+      readonly payload: CompactionPayload
+    }
   | {
       readonly id: SessionMessage.ID
       readonly type: "move"
@@ -656,6 +680,7 @@ const promotion = (
   row: Pick<typeof SessionInboxTable.$inferSelect, "id" | "type" | "delivery" | "payload">,
 ): Promotion => {
   if (row.type === "move") return { id: row.id, type: "move", delivery: row.delivery, payload: decodeMove(row.payload) }
-  if (row.type === "compaction") return { id: row.id, type: "compaction", delivery: row.delivery }
+  if (row.type === "compaction")
+    return { id: row.id, type: "compaction", delivery: row.delivery, payload: decodeCompaction(row.payload) }
   return { id: row.id, type: row.type, delivery: row.delivery }
 }

@@ -1350,12 +1350,15 @@ export function Session(props: {
       group: "Session",
       slash: {
         name: "compact",
+        arguments: true as const,
+        runOnSelect: true as const,
       },
-      run: () => {
+      run: (input?: string) => {
         const selection = local.model.current()
         void data.session
           .compact({
             sessionID: route.sessionID,
+            instructions: input?.trim() || undefined,
             model: selection
               ? {
                   providerID: selection.providerID,

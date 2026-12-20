@@ -56,7 +56,7 @@ Follow `session.compaction.*` events to learn when it finishes. See the
 | Rule | Behavior |
 | --- | --- |
 | Timing | Runs at the next safe point, before prompts that are still waiting. |
-| Repeats | Requests made while one is pending merge into it. |
+| Repeats | Requests made while one is pending merge into it, unless they bring other [instructions](#instructions). |
 | Automation | Works when `compaction.auto` is `false`. |
 
 Pass an `id` to make an exact retry idempotent. Reusing that ID for a different
@@ -65,6 +65,25 @@ request returns a conflict.
 ```sh
 opencode api post /api/session/ses_example/compact --data '{"id":"msg_compact_once"}'
 ```
+
+### Instructions
+
+Add text to the summary prompt for one compaction. In the TUI, type it after the command:
+
+```text
+/compact keep every file path and the failing test output
+```
+
+Through the API, pass `instructions`:
+
+```sh
+opencode api post /api/session/ses_example/compact --data '{"instructions":"Keep every file path."}'
+```
+
+The text goes after the prompt, whether it is OpenCode's own or one a plugin replaced, and a summary the
+[background compaction](#background-compaction) wrote ahead of time is not used for it. A session holds one queued
+compaction: a request with the same instructions, or none, merges into it, and one with other instructions returns a
+conflict. A provider's [native compaction](#providers) sends no prompt, so it fails when given instructions.
 
 ## Settings
 

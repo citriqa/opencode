@@ -85,6 +85,14 @@ export class CompactionConflictError extends Schema.TaggedError<CompactionConfli
   },
 ) {}
 
+export class CompactionPendingError extends Schema.TaggedError<CompactionPendingError>()(
+  "Session.CompactionPendingError",
+  {
+    sessionID: SessionSchema.ID,
+    inboxID: SessionMessage.ID,
+  },
+) {}
+
 export class BusyError extends Schema.TaggedError<BusyError>()("Session.BusyError", {
   sessionID: SessionSchema.ID,
 }) {}

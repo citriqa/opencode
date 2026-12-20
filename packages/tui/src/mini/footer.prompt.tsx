@@ -526,7 +526,7 @@ export function createPromptState(input: PromptInput): PromptState {
         kind: "slash",
         name: "compact",
         display: "/compact",
-        description: "compact older session context to free space",
+        description: "compact older session context to free space; text after it is added to the summary prompt",
       } satisfies SlashOption,
       ...EXIT_COMMANDS.map(
         (name) => ({ kind: "slash", name, display: `/${name}`, description: "close OpenCode" }) satisfies SlashOption,

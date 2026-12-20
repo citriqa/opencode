@@ -1477,8 +1477,9 @@ differently:
 - `compaction` runs for checkpoint summaries. `messages` is the transcript being summarized; OpenCode appends the
   summary prompt after hooks run. `prompt` is that prompt, OpenCode's own to start with: replace it to ask for a
   different summary, and OpenCode accepts any non-empty reply instead of checking for its template's headings. It is
-  unset for a provider's native compaction. Set `result` to record the compaction yourself and skip the model call; it
-  takes the same fields as a completed compaction message.
+  unset for a provider's native compaction. `instructions` is the text given to `/compact`, if any: OpenCode appends it
+  to `prompt` after hooks run, replaced or not, so a hook reads it but does not need to add it. Set `result` to record
+  the compaction yourself and skip the model call; it takes the same fields as a completed compaction message.
 - `generate` runs for transient `ctx.session.generate` calls.
 - `title` runs for title generation. It has no `agent` or `tools`. Set `result` to supply the title yourself.
 
@@ -1682,7 +1683,11 @@ import type { SessionPrompt } from "@opencode/plugin/promise/session"
 interface SessionHooks {
   prompt: SessionPrompt
   context: SessionContextHook
-  compaction: SessionContextHook & { prompt?: string; result?: SessionCompactionResult }
+  compaction: SessionContextHook & {
+    prompt?: string
+    readonly instructions?: string
+    result?: SessionCompactionResult
+  }
   generate: SessionContextHook
   title: SessionRequestHook & { result?: string }
   "experimental.model.resolve": SessionModelResolveHook

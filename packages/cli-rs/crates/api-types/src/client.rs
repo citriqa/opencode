@@ -341,6 +341,9 @@ pub fn session_compact(input: &SessionCompactInput) -> Call<SessionCompactOutput
     if let Some(value) = &input.delivery {
         call.field("delivery", value);
     }
+    if let Some(value) = &input.instructions {
+        call.field("instructions", value);
+    }
     call
 }
 
@@ -2579,6 +2582,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 session_id: field(input, "sessionID")?,
                 id: field(input, "id")?,
                 delivery: field(input, "delivery")?,
+                instructions: field(input, "instructions")?,
             })
             .cast())
         })()),

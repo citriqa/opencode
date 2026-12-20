@@ -149,6 +149,7 @@ const layer = Layer.effect(
                 return DrainResult.Moved({ at: at._tag === "Fresh" ? { _tag: "Fresh", forced: false } : at })
               if (pending._tag === "Control") {
                 const inputID = pending.item.id
+                const instructions = pending.item.type === "compaction" ? pending.item.payload.instructions : undefined
                 const compacted = yield* restore(
                   Effect.gen(function* () {
                     yield* plugins.awaitActivation
@@ -162,6 +163,7 @@ const layer = Layer.effect(
                     const result = yield* compaction.compact({
                       reason: "manual",
                       inputID,
+                      instructions,
                       context: {
                         session: selected.session,
                         agent: selected.agent,

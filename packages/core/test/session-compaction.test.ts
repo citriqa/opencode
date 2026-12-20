@@ -886,6 +886,108 @@ it.effect("a blank prompt from a compaction hook keeps OpenCode's prompt and its
   }),
 )
 
+const instructionsText = (instructions: string) =>
+  `The user gave these additional instructions for this summary. Follow them as well:\n${instructions}`
+
+it.effect("manual instructions follow OpenCode's prompt, and its template check still applies", () =>
+  Effect.gen(function* () {
+    requests = []
+    const session = yield* insertSession(Session.ID.make("ses_compaction_instructions"))
+    const hooks = yield* PluginHooks.Service
+    const seen: Array<{ prompt?: string; instructions?: string }> = []
+    yield* hooks.register("session", "compaction", (event) =>
+      Effect.sync(() => void seen.push({ prompt: event.prompt, instructions: event.instructions })),
+    )
+    const compaction = yield* SessionCompaction.Service
+    const context = loaded(session, [textUser("Something to summarize.")])
+    expect(
+      yield* compaction.compact({
+        reason: "manual",
+        context,
+        inputID: SessionMessage.ID.create(),
+        instructions: "  Keep every file path.  ",
+      }),
+    ).toEqual({ status: "completed" })
+    // The hook reads the instructions but sees the prompt without them.
+    expect(seen).toEqual([{ prompt: SessionCompaction.buildPrompt(false), instructions: "Keep every file path." }])
+    expect(requests).toHaveLength(1)
+    expect(requests[0].messages.at(-1)?.content).toEqual([
+      { type: "text", text: `${SessionCompaction.buildPrompt(false)}\n\n${instructionsText("Keep every file path.")}` },
+    ])
+  }),
+)
+
+it.effect("manual instructions follow a prompt a hook replaced, without making a template reply necessary", () =>
+  Effect.gen(function* () {
+    requests = []
+    replyText = "Prose summary."
+    const session = yield* insertSession(Session.ID.make("ses_compaction_instructions_replaced"))
+    const hooks = yield* PluginHooks.Service
+    yield* hooks.register("session", "compaction", (event) =>
+      Effect.sync(() => {
+        event.prompt = "Describe the work so far in prose."
+      }),
+    )
+    const compaction = yield* SessionCompaction.Service
+    const outcome = yield* compaction
+      .compact({
+        reason: "manual",
+        context: loaded(session, [textUser("Something to summarize.")]),
+        inputID: SessionMessage.ID.create(),
+        instructions: "Mention the tests.",
+      })
+      .pipe(Effect.ensuring(Effect.sync(() => (replyText = "## Objective\n- manual summary"))))
+    expect(outcome).toEqual({ status: "completed" })
+    expect(requests).toHaveLength(1)
+    expect(requests[0].messages.at(-1)?.content).toEqual([
+      { type: "text", text: `Describe the work so far in prose.\n\n${instructionsText("Mention the tests.")}` },
+    ])
+  }),
+)
+
+it.effect("blank manual instructions change nothing", () =>
+  Effect.gen(function* () {
+    requests = []
+    const session = yield* insertSession(Session.ID.make("ses_compaction_instructions_blank"))
+    const compaction = yield* SessionCompaction.Service
+    expect(
+      yield* compaction.compact({
+        reason: "manual",
+        context: loaded(session, [textUser("Something to summarize.")]),
+        inputID: SessionMessage.ID.create(),
+        instructions: "   ",
+      }),
+    ).toEqual({ status: "completed" })
+    expect(requests[0].messages.at(-1)?.content).toEqual([{ type: "text", text: SessionCompaction.buildPrompt(false) }])
+  }),
+)
+
+it.effect("native compaction with instructions fails, as it sends no prompt for them", () =>
+  Effect.gen(function* () {
+    requests = []
+    const compaction = yield* SessionCompaction.Service
+    const session = yield* insertSession(Session.ID.make("ses_native_instructions"))
+    expect(
+      yield* compaction.compact({
+        reason: "manual",
+        context: {
+          ...loaded(session, [textUser("Compact this natively.")]),
+          model: { ...resolved, compaction: { type: "native" } },
+        },
+        inputID: SessionMessage.ID.create(),
+        instructions: "Keep every file path.",
+      }),
+    ).toEqual({
+      status: "failed",
+      error: {
+        type: "provider.unsupported-operation",
+        message: "A provider's native compaction sends no prompt, so it takes no instructions",
+      },
+    })
+    expect(requests).toHaveLength(0)
+  }),
+)
+
 it.effect("summary compaction past the ceiling keeps the conversation unchanged while the window fits", () =>
   Effect.gen(function* () {
     requests = []
@@ -1661,6 +1763,30 @@ it.effect("compaction summarizes as usual when the background summary no longer 
     })
     // The background summary is stopped; the summary that is kept covers the whole conversation.
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain("Burst handled")
+  }),
+)
+
+it.effect("a manual compaction with instructions discards the background summary and writes its own", () =>
+  Effect.gen(function* () {
+    requests = []
+    const compaction = yield* SessionCompaction.Service
+    const session = yield* insertSession(Session.ID.make("ses_precompute_instructions"))
+    const history = precomputeHistory()
+
+    yield* compaction.precompute(Effect.succeed(loaded(session, history.near)))
+    expect(
+      yield* compaction.compact({
+        reason: "manual",
+        context: loaded(session, history.due),
+        inputID: SessionMessage.ID.create(),
+        instructions: "Keep every file path.",
+      }),
+    ).toEqual({ status: "completed" })
+    // The held summary covers only `history.near` and has no instructions. The summary kept is a new one, written
+    // with them over the whole conversation. The discarded background request may or may not have started.
+    const last = JSON.stringify(requests.at(-1)?.messages)
+    expect(last).toContain("Keep every file path.")
+    expect(last).toContain("Third answer")
   }),
 )
 

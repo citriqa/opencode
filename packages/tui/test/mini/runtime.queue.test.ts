@@ -128,6 +128,28 @@ describe("run runtime queue", () => {
     expect(ui.commits).toEqual([])
   })
 
+  test("passes the text after /compact to the compaction", async () => {
+    const ui = createFooterApiFixture()
+    const compacted: Array<string | undefined> = []
+
+    const task = runPromptQueue({
+      footer: ui.api,
+      onCompact: async (instructions) => {
+        compacted.push(instructions)
+      },
+      run: async () => {
+        ui.api.close()
+      },
+    })
+
+    ui.submit("/compact keep every file path")
+    ui.submit("/compact")
+    ui.submit("hello")
+    await task
+
+    expect(compacted).toEqual(["keep every file path", undefined])
+  })
+
   test("keeps prompts submitted after an in-flight /compact behind the compaction barrier", async () => {
     const ui = createFooterApiFixture()
     const active = Promise.withResolvers<void>()

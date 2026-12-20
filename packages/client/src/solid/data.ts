@@ -530,7 +530,10 @@ export function createData(config: CreateDataInput) {
   // the next.
   const sending = new Map<string, Promise<unknown>>()
   const messageLoads = new Map<string, Promise<unknown>>()
-  const compacting = new Map<string, { id: string; observed: Set<string>; request: Promise<SessionInboxCompaction> }>()
+  const compacting = new Map<
+    string,
+    { id: string; instructions?: string; observed: Set<string>; request: Promise<SessionInboxCompaction> }
+  >()
   onCleanup(() => compacting.clear())
 
   // Register `promise` under `key` until it settles. A later registration
@@ -1963,8 +1966,11 @@ export function createData(config: CreateDataInput) {
         if (fresh) track(creating, id, request)
         return { id, request }
       },
-      compact(input: { sessionID: string; model?: ModelRef }) {
+      compact(input: { sessionID: string; model?: ModelRef; instructions?: string }) {
         const active = compacting.get(input.sessionID)
+        // The server holds one compaction per Session and refuses different instructions for it; so does this guard.
+        if (active && input.instructions !== undefined && input.instructions !== active.instructions)
+          return Promise.reject(new Error("A compaction with other instructions is already queued"))
         if (active) return active.request
         // A known pending control ID may be consumed while setup waits. Propose
         // a fresh ID and let the server coalesce, without duplicating its row.
@@ -1977,7 +1983,7 @@ export function createData(config: CreateDataInput) {
             time: { created: Date.now() },
             type: "compaction",
             delivery: "steer",
-            payload: {},
+            payload: input.instructions === undefined ? {} : { instructions: input.instructions },
           })
         }
         // Compaction admission can coalesce onto a different ID. Retire the
@@ -1986,7 +1992,7 @@ export function createData(config: CreateDataInput) {
         const observed = new Set<string>()
         const request = sendAdmission(input.sessionID, async () => {
           if (input.model) await api().session.switchModel({ sessionID: input.sessionID, model: input.model })
-          return api().session.compact({ sessionID: input.sessionID, id })
+          return api().session.compact({ sessionID: input.sessionID, id, instructions: input.instructions })
         })
           .then((item) => {
             batch(() => {
@@ -2003,7 +2009,7 @@ export function createData(config: CreateDataInput) {
           .finally(() => {
             if (compacting.get(input.sessionID)?.request === request) compacting.delete(input.sessionID)
           })
-        compacting.set(input.sessionID, { id, observed, request })
+        compacting.set(input.sessionID, { id, instructions: input.instructions, observed, request })
         return request
       },
       // Runs a session request this layer does not model, such as a shell or a

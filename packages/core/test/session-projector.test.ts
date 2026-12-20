@@ -1773,7 +1773,7 @@ describe("SessionProjector", () => {
         .where(eq(SessionInboxTable.id, id))
         .get()
         .pipe(Effect.orDie)
-      expect(queued?.payload).toEqual({ text: "look", files: refs })
+      expect<unknown>(queued?.payload).toEqual({ text: "look", files: refs })
       expect(yield* inbox.list(sessionID)).toMatchObject([{ id, payload: { text: "look", files } }])
 
       const delivered = yield* bus.publish(SessionEvent.InboxDelivered, { sessionID, inboxID: id })
@@ -2257,8 +2257,8 @@ describe("SessionProjector", () => {
           status: "completed",
           input: {},
           content: [{ type: "file", uri: `data:image/png;base64,${png.toString("base64")}`, mime: "image/png" }],
-          time: { created: 1, completed: 2 },
         },
+        time: { created: 1, completed: 2 },
       })
       expect(split.moved).toBe(true)
       expect(split.hashes).toEqual(new Set([hash]))

@@ -61,8 +61,13 @@ export type Estimate = { readonly measured: number; readonly estimated: number }
 export type Trigger =
   /** `overflow`: the provider just rejected this context as too long. `estimate` is `estimatePrompt(context)`. */
   | { readonly reason: "auto" | "overflow"; readonly context: SessionContext.Loaded; readonly estimate?: Estimate }
-  /** `inputID` is the `/compact` inbox item, whose message shows the outcome. */
-  | { readonly reason: "manual"; readonly context: SessionContext.Loaded; readonly inputID: SessionMessage.ID }
+  /** `inputID` is the `/compact` inbox item, whose message shows the outcome. `instructions` are what `/compact` was given. */
+  | {
+      readonly reason: "manual"
+      readonly context: SessionContext.Loaded
+      readonly inputID: SessionMessage.ID
+      readonly instructions?: string
+    }
 
 export type Outcome =
   /** Only `auto` skips: the context fits, or automatic compaction is off. */
@@ -252,6 +257,12 @@ export const buildPrompt = (update: boolean, legacy = false, jobs = false) => {
 
 const NUDGE =
   "The previous response did not fill in the required summary template. Do not call tools. Return the summary as text using the exact section headings from the template."
+
+const INSTRUCTIONS_INTRO = "The user gave these additional instructions for this summary. Follow them as well:"
+
+/** What `/compact` was given, trimmed. Blank counts as none, and only a manual compaction has any. */
+const instructionsOf = (trigger: Trigger) =>
+  trigger.reason === "manual" ? trigger.instructions?.trim() || undefined : undefined
 
 /** Summaries written with the previous template carry this catch-all heading. */
 const LEGACY_HEADING = "## Additional Context"
@@ -444,11 +455,19 @@ export const layer = Layer.effect(
     ): Effect.fn.Return<Result | undefined> {
       const context = trigger.context
       const index = heldIndex(held, context)
-      if (native || index < 0 || tailTokens(context, index) > tailLimit(budget)) {
+      // The held summary was written without the user's instructions.
+      const instructed = instructionsOf(trigger) !== undefined
+      if (native || instructed || index < 0 || tailTokens(context, index) > tailLimit(budget)) {
         yield* Effect.logInfo("background compaction discarded", {
           sessionID: context.session.id,
           keepID: held.keepID,
-          reason: native ? "native compaction" : index < 0 ? "history changed" : "tail too long",
+          reason: native
+            ? "native compaction"
+            : instructed
+              ? "instructions given"
+              : index < 0
+                ? "history changed"
+                : "tail too long",
         })
         yield* Fiber.interrupt(held.fiber)
         return undefined
@@ -519,10 +538,14 @@ export const layer = Layer.effect(
         yield* flags.enabled("compaction_jobs"),
       )
       const headings = SUMMARY_TEMPLATE.split("\n").filter((line) => line.startsWith("##"))
-      const prepared = yield* prepare(context, messages, budget, undefined, prompt)
+      const instructions = instructionsOf(trigger)
+      const prepared = yield* prepare(context, messages, budget, undefined, prompt, instructions)
       // A compaction hook may replace the prompt. A blank one keeps OpenCode's, as the template does not apply to it.
       const asked = prepared.event.prompt?.trim() ? prepared.event.prompt : prompt
       const replaced = asked !== prompt
+      // The user's instructions go after whichever prompt is in use, hooks included. They do not make the prompt a
+      // replacement: the template check still applies to OpenCode's own.
+      const sent = instructions === undefined ? asked : `${asked}\n\n${INSTRUCTIONS_INTRO}\n${instructions}`
       // OpenCode's prompt asks for the template's headings. A replacement asks for something else, so only an empty
       // reply is unusable.
       const filled = (text: string) =>
@@ -539,9 +562,9 @@ export const layer = Layer.effect(
       const send = (request: LLMRequest, size?: Estimate) =>
         Effect.gen(function* () {
           const prompted = fitOutput(
-            { ...request, messages: [...request.messages, Message.user(asked)] },
+            { ...request, messages: [...request.messages, Message.user(sent)] },
             context.model.limit,
-            size && { ...size, estimated: size.estimated + Token.estimate(asked) },
+            size && { ...size, estimated: size.estimated + Token.estimate(sent) },
           )
           const reply = yield* stream(context, prompted, prepared.options, background)
           if (filled(reply.text)) return reply
@@ -553,7 +576,7 @@ export const layer = Layer.effect(
           const nudged = fitOutput(
             { ...prompted, messages: [...prompted.messages, Message.user(NUDGE)] },
             context.model.limit,
-            size && { ...size, estimated: size.estimated + Token.estimate(asked) + Token.estimate(NUDGE) },
+            size && { ...size, estimated: size.estimated + Token.estimate(sent) + Token.estimate(NUDGE) },
           )
           const retry = yield* stream(context, nudged, prepared.options, background)
           if (filled(retry.text)) return retry
@@ -567,7 +590,7 @@ export const layer = Layer.effect(
           })
         })
 
-      const overhead = Token.estimate(asked) + Token.estimate(NUDGE)
+      const overhead = Token.estimate(sent) + Token.estimate(NUDGE)
       // Automatic compaction starts past the ceiling, so the whole conversation is sent unchanged while the window can
       // still fit the summary. Below that, the history before the tail is sent instead, as before: unchanged when it fits,
       // which still reuses the cache for that shorter prefix, and as text otherwise. Dropping exchanges to make room
@@ -617,6 +640,8 @@ export const layer = Layer.effect(
       if (!context.messages.some(SessionRecentText.messageToText)) return yield* Effect.fail(NOTHING_TO_COMPACT)
       const unsupported = (message: string) =>
         Effect.fail<Failure>({ error: { type: "provider.unsupported-operation", message } })
+      if (instructionsOf(trigger) !== undefined)
+        return yield* unsupported("A provider's native compaction sends no prompt, so it takes no instructions")
       const prepared = yield* prepare(context, context.messages, budget, "session")
 
       const toResult = (window: ReadonlyArray<Message>, usage: Usage | undefined) =>
@@ -904,6 +929,7 @@ export const layer = Layer.effect(
       budget: number,
       webSocket?: "session",
       summaryPrompt?: string,
+      summaryInstructions?: string,
     ) => {
       const base = transcript(context, messages)
       return requests.compaction({
@@ -916,6 +942,7 @@ export const layer = Layer.effect(
         webSocket,
         inputTokens: { measured: budget, estimated: 0 },
         summaryPrompt,
+        summaryInstructions,
       })
     }
 

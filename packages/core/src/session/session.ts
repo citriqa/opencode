@@ -16,6 +16,7 @@ import {
   BusyError,
   ClosedError,
   CompactionConflictError,
+  CompactionPendingError,
   InboxConflictError,
   NotFoundError,
   PromptConflictError,
@@ -281,7 +282,7 @@ export const make = Effect.fn("Session.make")(function* () {
   })
   const compact = Effect.fn("Session.compact")(function* (
     sessionID: SessionSchema.ID,
-    input: { id?: SessionMessage.ID; delivery?: SessionInbox.Delivery },
+    input: { id?: SessionMessage.ID; delivery?: SessionInbox.Delivery; instructions?: string },
   ) {
     const session = yield* get(sessionID)
     yield* requireOpen(session)
@@ -292,9 +293,14 @@ export const make = Effect.fn("Session.make")(function* () {
         id: inputID,
         sessionID,
         delivery: input.delivery ?? "steer",
+        instructions: input.instructions,
       })
       .pipe(
         Effect.catchTag("SessionInbox.LifecycleConflict", () => new CompactionConflictError({ sessionID, inputID })),
+        Effect.catchTag(
+          "SessionInbox.CompactionPending",
+          (pending) => new CompactionPendingError({ sessionID, inboxID: pending.id }),
+        ),
       )
     yield* execution.wake(sessionID)
     return admitted

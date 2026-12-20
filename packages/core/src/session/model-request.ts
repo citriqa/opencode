@@ -99,6 +99,8 @@ export interface Input {
   readonly inputTokens?: { readonly measured: number; readonly estimated: number }
   /** A summary request's prompt, appended after the hooks run. The compaction hook sees it as `prompt` and may replace it. */
   readonly summaryPrompt?: string
+  /** What the user asked of this summary with `/compact`. Core appends it to the prompt after the hooks run; the hook only reads it. */
+  readonly summaryInstructions?: string
 }
 
 /** The default output limit: the catalog limit, fitted to the room the prompt leaves in the context window. */
@@ -651,6 +653,7 @@ export const layer = Layer.effect(
             agent: input.agent,
             tools,
             prompt: input.summaryPrompt,
+            instructions: input.summaryInstructions,
           }),
         ),
       generate: (input) => prepare("generate", input, agentHook("generate", input.agent)),

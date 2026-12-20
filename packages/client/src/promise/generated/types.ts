@@ -97,7 +97,7 @@ export type SessionInboxDelivery = "steer" | "queue"
 
 export type SessionInboxSyntheticPayload = { text: string; description?: string; metadata?: { [x: string]: JsonValue } }
 
-export type SessionInboxCompactionPayload = {}
+export type SessionInboxCompactionPayload = { instructions?: string }
 
 export type ShellID = string
 
@@ -4058,6 +4058,7 @@ export type SessionCompactInput = {
   readonly sessionID: string
   readonly id?: string | undefined
   readonly delivery?: ("steer" | "queue") | undefined
+  readonly instructions?: string | undefined
 }
 
 export type SessionCompactOutput = { data: SessionInboxCompaction }["data"]

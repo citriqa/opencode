@@ -118,6 +118,32 @@ describe("Session.compact", () => {
     }),
   )
 
+  it.effect("keeps the instructions, and refuses others for the queued compaction", () =>
+    Effect.gen(function* () {
+      const session = yield* Session.Service
+      const created = yield* session.create({ location })
+
+      const first = yield* session.compact({ sessionID: created.id, instructions: "Keep every file path." })
+      expect(first).toMatchObject({ type: "compaction", payload: { instructions: "Keep every file path." } })
+      // The same instructions, or none, coalesce onto the queued compaction.
+      expect((yield* session.compact({ sessionID: created.id, instructions: "Keep every file path." })).id).toBe(
+        first.id,
+      )
+      expect((yield* session.compact({ sessionID: created.id })).id).toBe(first.id)
+      // Other instructions would be lost if merged, so they are refused.
+      expect(
+        yield* session.compact({ sessionID: created.id, instructions: "Mention the tests." }).pipe(Effect.flip),
+      ).toMatchObject({ _tag: "Session.CompactionPendingError", sessionID: created.id, inboxID: first.id })
+      // Reusing an ID for other instructions is a conflict, as for any other change to the request.
+      expect(
+        yield* session
+          .compact({ id: first.id, sessionID: created.id, instructions: "Mention the tests." })
+          .pipe(Effect.flip),
+      ).toMatchObject({ _tag: "Session.CompactionConflictError", inputID: first.id })
+      expect(yield* session.inbox(created.id)).toEqual([first])
+    }),
+  )
+
   it.effect("coalesces concurrent manual compaction", () =>
     Effect.gen(function* () {
       const session = yield* Session.Service

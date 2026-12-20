@@ -489,7 +489,7 @@ export function Autocomplete(props: {
           display: `/${slash.name}`,
           aliases: slash.aliases,
           description: command.description ?? command.title,
-          onSelect: slash.arguments ? () => insertSlash(slash.name) : command.run,
+          onSelect: slash.arguments && !slash.runOnSelect ? () => insertSlash(slash.name) : command.run,
         },
       ]
     })

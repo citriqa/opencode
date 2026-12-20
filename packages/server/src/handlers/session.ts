@@ -463,10 +463,23 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         Effect.fnUntraced(function* (ctx) {
           return {
             data: yield* session
-              .compact({ sessionID: ctx.params.sessionID, id: ctx.payload.id, delivery: ctx.payload.delivery })
+              .compact({
+                sessionID: ctx.params.sessionID,
+                id: ctx.payload.id,
+                delivery: ctx.payload.delivery,
+                instructions: ctx.payload.instructions,
+              })
               .pipe(
                 Effect.catchTag("Session.NotFoundError", missingSession),
                 Effect.catchTag("Session.ClosedError", closedSession),
+                Effect.catchTag("Session.CompactionPendingError", (error) =>
+                  Effect.fail(
+                    new ConflictError({
+                      message: `A compaction with other instructions is already queued: ${error.inboxID}`,
+                      resource: error.inboxID,
+                    }),
+                  ),
+                ),
                 Effect.catchTag("Session.CompactionConflictError", (error) =>
                   Effect.fail(
                     new ConflictError({

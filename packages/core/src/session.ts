@@ -34,6 +34,7 @@ import {
   BusyError,
   ClosedError,
   CompactionConflictError,
+  CompactionPendingError,
   ForkEmptyError,
   InboxConflictError,
   InvalidListCursorError,
@@ -116,6 +117,7 @@ export {
   BusyError,
   ClosedError,
   CompactionConflictError,
+  CompactionPendingError,
   ForkEmptyError,
   InboxConflictError,
   InvalidListCursorError,
@@ -254,7 +256,10 @@ export interface Interface {
   ) => ReturnType<Session.Handle["skill"]>
   readonly compact: (
     input: CompactInput,
-  ) => Effect.Effect<SessionInbox.Compaction, NotFoundError | ClosedError | CompactionConflictError>
+  ) => Effect.Effect<
+    SessionInbox.Compaction,
+    NotFoundError | ClosedError | CompactionConflictError | CompactionPendingError
+  >
   readonly wait: (id: SessionSchema.ID) => Effect.Effect<void, NotFoundError>
   readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
   readonly background: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError>

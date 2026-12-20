@@ -1121,10 +1121,14 @@ pub struct SessionCompactInput {
     pub session_id: SessionID,
     pub id: Option<SessionMessageID>,
     pub delivery: Option<SessionInboxDelivery>,
+    pub instructions: Option<String>,
 }
 
-/// Any value but `null`.
-pub type SessionInboxCompactionPayload = crate::de::NotNull;
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionInboxCompactionPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionInboxCompaction {

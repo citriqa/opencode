@@ -2805,7 +2805,7 @@
             }
           }
         },
-        "description": "Queue a summary of the session's history. Steers by default: it runs before the next model call, ahead of queued messages.",
+        "description": "Queue a summary of the session's history. Steers by default: it runs before the next model call, ahead of queued messages. A session holds one queued compaction: a request with instructions that differ from the queued one's returns a conflict.",
         "summary": "Compact session",
         "requestBody": {
           "content": {
@@ -2827,6 +2827,16 @@
                     "anyOf": [
                       {
                         "$ref": "#/components/schemas/Session.Inbox.Delivery"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "instructions": {
+                    "anyOf": [
+                      {
+                        "type": "string"
                       },
                       {
                         "type": "null"
@@ -27930,9 +27940,13 @@
         "additionalProperties": false
       },
       "Session.Inbox.CompactionPayload": {
-        "not": {
-          "type": "null"
-        }
+        "type": "object",
+        "properties": {
+          "instructions": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Session.Inbox.Delivery": {
         "type": "string",
