@@ -15,6 +15,7 @@ import { SessionInbox } from "./inbox.js"
 import { SubagentReport } from "./execution/subagent-report.js"
 import { SessionProjector } from "./projector.js"
 import { SessionRunCoordinator } from "./run-coordinator.js"
+import { SessionRoundOrigin } from "./round-origin.js"
 import { SessionRunner } from "./runner/index.js"
 import { SessionSchema } from "./schema.js"
 import { SessionStore } from "./store.js"
@@ -228,6 +229,12 @@ export const layer = Layer.effect(
         )
       }).pipe(
         Effect.provideServiceEffect(CodeModeJob.Current, background),
+        // Work launched in this drain takes the origin of the busy period it belongs to (`Job.start`).
+        Effect.provideService(SessionRoundOrigin.CurrentPeriod, {
+          sessionID,
+          startedSeq: subagentReport.startedSeq(sessionID),
+          running: () => subagentReport.startedSeq(sessionID),
+        }),
         instances.provide(session),
         Effect.tapCause((cause) =>
           Cause.hasInterruptsOnly(cause)

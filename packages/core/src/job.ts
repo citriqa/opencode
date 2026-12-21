@@ -25,6 +25,7 @@ import { JobList } from "./job/list.js"
 import { type Recovery, RecoverySchema } from "./job/recovery.js"
 import { JobTable } from "./job/sql.js"
 import { SessionMessage } from "./session/message.js"
+import { SessionRoundOrigin } from "./session/round-origin.js"
 import { SessionSchema } from "./session/schema.js"
 
 export type { Recovery }
@@ -548,7 +549,24 @@ export const make = Effect.gen(function* () {
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const started_at = yield* Clock.currentTimeMillis
-        return yield* create({ ...input, started_at, persist: true, run: restore(input.run) })
+        const run = restore(input.run)
+        if (input.recovery === undefined) return yield* create({ ...input, started_at, persist: true, run })
+        // The work's notice will carry the origin of the round that launched it (`SessionPromptOrigin`): that of the
+        // enclosing Job, else of the owner's running period, else of its latest round (`SessionRoundOrigin.launch`).
+        // Work started again with a recorded origin keeps it.
+        const owner = ownerSessionID(input.recovery)
+        const launch: SessionRoundOrigin.Launch =
+          input.recovery.origin === undefined
+            ? yield* SessionRoundOrigin.launch(db, owner)
+            : { origin: input.recovery.origin }
+        return yield* create({
+          ...input,
+          recovery: { ...input.recovery, origin: launch.origin },
+          started_at,
+          persist: true,
+          // Work the Job launches in turn belongs to the Job's round (`SessionRoundOrigin.launch`).
+          run: run.pipe(Effect.provideService(SessionRoundOrigin.Launching, { ...launch, owner })),
+        })
       }),
     )
   })

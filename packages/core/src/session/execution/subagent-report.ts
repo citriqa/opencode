@@ -10,6 +10,7 @@ import { SessionBackground } from "../background.js"
 import { NotFoundError } from "../error.js"
 import { SessionInbox } from "../inbox.js"
 import { SessionMessage } from "../message.js"
+import { SessionPromptOrigin } from "../prompt-origin.js"
 import type { SessionSchema } from "../schema.js"
 import type { SessionStore } from "../store.js"
 import { SubagentCompletion } from "../subagent-completion.js"
@@ -26,7 +27,10 @@ export type Period = {
 }
 
 export type Deps = {
-  readonly store: Pick<SessionStore.Interface, "get" | "lastAssistantAfter" | "turnFinalAssistantsAfter" | "release">
+  readonly store: Pick<
+    SessionStore.Interface,
+    "get" | "lastAssistantAfter" | "turnFinalAssistantsAfter" | "periodOrigin" | "release"
+  >
   readonly jobs: Job.Interface
   readonly inbox: Inbox
   /** Starts the parent's drain if its doorbell rings; the report's admission already rang it. */
@@ -133,6 +137,9 @@ export const make = (deps: Deps) => {
     periods.delete(sessionID)
     held.delete(sessionID)
   }
+
+  /** Where the Session's running busy period started, once its started event committed. */
+  const startedSeq = (sessionID: SessionSchema.ID) => periods.get(sessionID)?.startedSeq
 
   const resolveBody = Effect.fnUntraced(function* (
     sessionID: SessionSchema.ID,
@@ -434,8 +441,17 @@ export const make = (deps: Deps) => {
     const initial = yield* deps.store.get(sessionID)
     const marker = initial ? CodeModeAgents.sessionMarker(sessionID, initial.metadata) : undefined
     const liveJob = flagOffAtDrain ? false : (yield* deps.jobs.get(sessionID))?.status === "running"
+    // A period only a client's input started is a person's conversation with the child: their prompts, and notices of
+    // background work their rounds launched. A notice of work a parent's round launched still reports, as that report
+    // told the parent to expect it. A held report counts from the period that promised it.
+    const clientOnly =
+      initial?.parentID !== undefined &&
+      (yield* deps.store.periodOrigin(sessionID, priorHeld ? priorHeld.startedSeq : period?.startedSeq)) ===
+        SessionPromptOrigin.CLIENT
     const reportEligible =
-      initial?.parentID !== undefined && !Automation.isRunSession(sessionID) && (marker === undefined || liveJob)
+      initial?.parentID !== undefined &&
+      !Automation.isRunSession(sessionID) &&
+      ((marker === undefined && !clientOnly) || liveJob)
     // joinEnabled acquires the Session's Location instance; root sessions, non-reporting
     // children, and failed turns whose Location is not already live skip it so a stuck
     // Location cannot deadlock settlement.
@@ -510,8 +526,10 @@ export const make = (deps: Deps) => {
     if (priorHeld) held.delete(sessionID)
     const jobState = earlyJobState ?? (yield* deps.jobs.prepareSubagentReport(sessionID, boundGeneration))
     // An automation run's child or a Code Mode agent() child finishes quietly; only a follow-up the parent sent through a Job reports back.
+    // So does a person's conversation with a child. A prompt they send while a parent's Job runs joins the Job's
+    // period, which reports as the parent asked.
     if (
-      (!initial?.parentID || Automation.isRunSession(sessionID) || marker !== undefined) &&
+      (!initial?.parentID || Automation.isRunSession(sessionID) || marker !== undefined || clientOnly) &&
       jobState.mode === "none"
     ) {
       return {
@@ -583,5 +601,5 @@ export const make = (deps: Deps) => {
     return { mode: jobState.mode, commit, deliver }
   })
 
-  return { started, setJoin, clear, prepare, recheck, recheckAll, restoreHeld, cancelIdle }
+  return { started, startedSeq, setJoin, clear, prepare, recheck, recheckAll, restoreHeld, cancelIdle }
 }

@@ -2,7 +2,7 @@ export * as SessionCompactionBackground from "./compaction-background.js"
 
 import { Effect, Option, Schema } from "effect"
 import type { Job } from "../job.js"
-import { OutstandingItem } from "../job/recovery.js"
+import { OutstandingItem, outstandingItem } from "../job/recovery.js"
 import type { SessionMessage } from "./message.js"
 import type { SessionSchema } from "./schema.js"
 import { SubagentCompletion } from "./subagent-completion.js"
@@ -24,15 +24,15 @@ export const collect = (jobs: Pick<Job.Interface, "runningBackground">, sessionI
       running
         .flatMap((recovery): OutstandingItem[] => {
           if (recovery.kind === "subagent" || recovery.sessionID !== sessionID) return []
-          if (recovery.kind === "shell")
+          const item = outstandingItem(recovery)
+          if (item.kind === "shell")
             return [
               {
-                ...recovery,
-                command: SubagentCompletion.truncate(SubagentCompletion.clean(recovery.command), MAX_COMMAND_CHARS),
+                ...item,
+                command: SubagentCompletion.truncate(SubagentCompletion.clean(item.command), MAX_COMMAND_CHARS),
               },
             ]
-          if (recovery.kind === "video") return [{ kind: "video", sessionID: recovery.sessionID, path: recovery.path }]
-          return [recovery]
+          return [item]
         })
         .slice(0, MAX),
     ),

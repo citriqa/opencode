@@ -7,6 +7,7 @@ import { CodeModeAgents } from "../codemode/agents.js"
 import { Job } from "../job.js"
 import { Session } from "../session.js"
 import { SessionExecution } from "./execution.js"
+import { SessionRoundOrigin } from "./round-origin.js"
 import { SessionStopTree } from "./stop-tree.js"
 import type { SessionSchema } from "./schema.js"
 
@@ -127,7 +128,8 @@ const make = Effect.gen(function* () {
   const context = yield* Effect.context<never>()
 
   return Service.of({
-    start: (recovery) => start(jobs, execution, recovery, { stopTree }).pipe(Effect.setContext(context)),
+    start: (recovery) =>
+      SessionRoundOrigin.preserveAcross(Effect.setContext(context), start(jobs, execution, recovery, { stopTree })),
   })
 })
 
