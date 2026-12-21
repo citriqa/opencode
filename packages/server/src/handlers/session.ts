@@ -2,6 +2,7 @@ import { FileSystem } from "@opencode/core/filesystem"
 import { Instance } from "@opencode/core/instance/service"
 import { Session } from "@opencode/core/session"
 import { SessionContextUsage } from "@opencode/core/session/context-usage"
+import { SessionPromptOrigin } from "@opencode/core/session/prompt-origin"
 import { SessionStats } from "@opencode/core/session/stats"
 import { SessionTitle } from "@opencode/core/session/title"
 import { SessionTransfer } from "@opencode/core/session/transfer"
@@ -332,7 +333,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 files: ctx.payload.files,
                 agents: ctx.payload.agents,
                 skills: ctx.payload.skills,
-                metadata: ctx.payload.metadata,
+                metadata: SessionPromptOrigin.markClient(ctx.payload.metadata),
                 delivery: ctx.payload.delivery,
                 resume: ctx.payload.resume,
               })

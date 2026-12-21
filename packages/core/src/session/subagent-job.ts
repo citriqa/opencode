@@ -5,6 +5,7 @@ import { Node } from "@opencode/util/effect/app-node"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
 import { Job } from "../job.js"
 import { SessionExecution } from "./execution.js"
+import { SessionRoundOrigin } from "./round-origin.js"
 
 type Recovery = Extract<Job.Recovery, { kind: "subagent" }>
 
@@ -52,7 +53,8 @@ const make = Effect.gen(function* () {
   const context = yield* Effect.context<never>()
 
   return Service.of({
-    start: (recovery) => start(jobs, execution, recovery).pipe(Effect.setContext(context)),
+    start: (recovery) =>
+      SessionRoundOrigin.preserveAcross(Effect.setContext(context), start(jobs, execution, recovery)),
   })
 })
 

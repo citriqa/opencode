@@ -25,6 +25,7 @@ import { JobList } from "./job/list.js"
 import { type Recovery, RecoverySchema } from "./job/recovery.js"
 import { JobTable } from "./job/sql.js"
 import { SessionMessage } from "./session/message.js"
+import { SessionRoundOrigin } from "./session/round-origin.js"
 import { SessionInboxTable, SessionTable } from "./session/sql.js"
 import { SessionSchema } from "./session/schema.js"
 
@@ -381,6 +382,19 @@ export const make = Effect.gen(function* () {
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const started_at = yield* Clock.currentTimeMillis
+        // The work's notice will carry the origin of the round that launched it (`SessionPromptOrigin`): that of the
+        // enclosing Job, else of the owner's running period, else of its latest round (`SessionRoundOrigin.launch`).
+        // Work started again with a recorded origin keeps it.
+        const launch =
+          input.recovery === undefined
+            ? undefined
+            : input.recovery.origin !== undefined
+              ? { origin: input.recovery.origin }
+              : yield* SessionRoundOrigin.launch(db, ownerSessionID(input.recovery))
+        const recovery =
+          input.recovery === undefined || launch === undefined
+            ? input.recovery
+            : { ...input.recovery, origin: launch.origin }
         const done = yield* Deferred.make<Info>()
         const backgrounded = yield* Deferred.make<Info>()
         const result = yield* SynchronizedRef.modifyEffect(
@@ -416,7 +430,7 @@ export const make = Effect.gen(function* () {
               consumed: false,
               reported: false,
               cancelledByCaller: false,
-              recovery: input.recovery,
+              recovery,
               cancel: input.cancel,
             }
             // Background work becomes durable before its run is forked, so no drain can observe
@@ -428,6 +442,10 @@ export const make = Effect.gen(function* () {
         if ("job" in result && result.job.isBackgrounded) yield* updated(listed(result.info, result.job.recovery))
         if ("job" in result)
           yield* restore(input.run).pipe(
+            // Work the Job launches in turn belongs to the Job's round (`SessionRoundOrigin.launch`).
+            recovery === undefined || launch === undefined
+              ? (run) => run
+              : Effect.provideService(SessionRoundOrigin.Launching, { ...launch, owner: ownerSessionID(recovery) }),
             Effect.exit,
             Effect.flatMap((exit) => settle(input.id, result.job, exit)),
             Effect.asVoid,

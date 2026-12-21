@@ -11,6 +11,8 @@ import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { SessionHistory } from "./history.js"
 import { MessageDecodeError } from "./error.js"
 import { SessionMessage } from "./message.js"
+import type { SessionPromptOrigin } from "./prompt-origin.js"
+import { SessionRoundOrigin } from "./round-origin.js"
 import { Session } from "@opencode/schema/session"
 import { SessionMessageTable, SessionTable } from "./sql.js"
 import { SessionInbox } from "./inbox.js"
@@ -62,6 +64,11 @@ export interface Interface {
   readonly context: (sessionID: Session.ID) => Effect.Effect<SessionMessage.Info[], MessageDecodeError>
   /** The model the Session's latest assistant message ran on, read without loading the message. */
   readonly lastModel: (sessionID: Session.ID) => Effect.Effect<Model.Ref | undefined>
+  /** Who started the busy period that began at `startedSeq`, from the inputs it took in (`SessionRoundOrigin.ofPeriod`). */
+  readonly periodOrigin: (
+    sessionID: Session.ID,
+    startedSeq: number | undefined,
+  ) => Effect.Effect<SessionPromptOrigin.Origin>
   /**
    * The newest completed, error-free assistant message above the sequence
    * bound. Reads newest-first in pages so a long run of incomplete steps does
@@ -222,6 +229,9 @@ const layer = Layer.effect(
           .pipe(Effect.orDie)
         return row?.model ? Option.getOrUndefined(decodeModelRef(row.model)) : undefined
       }),
+      periodOrigin: Effect.fn("SessionStore.periodOrigin")((sessionID, startedSeq) =>
+        SessionRoundOrigin.ofPeriod(db, sessionID, startedSeq),
+      ),
       lastAssistantAfter: Effect.fn("SessionStore.lastAssistantAfter")(function* (input) {
         let cursorSeq: number | undefined
         while (true) {

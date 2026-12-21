@@ -1,6 +1,6 @@
 export * as SessionInbox from "./inbox.js"
 
-import { and, asc, eq, lte, or } from "drizzle-orm"
+import { and, asc, eq, lte, or, sql } from "drizzle-orm"
 import { absurd, Array, Context, DateTime, Effect, Layer, Schema } from "effect"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import {
@@ -24,7 +24,9 @@ import { Bus } from "../bus.js"
 import { KeyedMutex } from "../effect/keyed-mutex.js"
 import { SessionEvent } from "./event.js"
 import { SessionBlob } from "./blob.js"
+import { JobTable } from "../job/sql.js"
 import { SessionMessage } from "./message.js"
+import { SessionPromptOrigin } from "./prompt-origin.js"
 import { SessionSchema } from "./schema.js"
 import { SessionStored } from "./stored.js"
 import { SessionInboxTable, SessionMessageTable } from "./sql.js"
@@ -161,6 +163,36 @@ const promotedFromMessage = Effect.fn("SessionInbox.promotedFromMessage")(functi
     })
 })
 
+/**
+ * A synthetic item with the origin of the round that launched its work (`SessionPromptOrigin`): a background notice is
+ * admitted under the notification ID of its Job, which recorded that origin. Any other synthetic item has no known
+ * origin, so a value its sender put under the key is dropped rather than trusted. Other items pass unchanged.
+ */
+const withLaunchOrigin = Effect.fnUntraced(function* <T extends Item>(
+  db: DatabaseService,
+  id: SessionMessage.ID,
+  item: T,
+): Effect.fn.Return<T> {
+  const synthetic: Item = item
+  if (synthetic.type !== "synthetic") return item
+  const row = yield* db
+    .select({ origin: sql<unknown>`json_extract(${JobTable.recovery}, '$.origin')` })
+    .from(JobTable)
+    .where(eq(JobTable.notification_id, id))
+    .get()
+    .pipe(Effect.orDie)
+  const origin = Schema.is(SessionPromptOrigin.Origin)(row?.origin) ? row.origin : undefined
+  if (origin === undefined && synthetic.payload.metadata?.[SessionPromptOrigin.KEY] === undefined) return item
+  const { [SessionPromptOrigin.KEY]: _dropped, ...rest } = synthetic.payload.metadata ?? {}
+  const metadata = origin === undefined ? rest : { ...rest, [SessionPromptOrigin.KEY]: origin }
+  const { metadata: _replaced, ...payload } = synthetic.payload
+  // The same synthetic item with only its payload's metadata changed, so it is still a T.
+  return {
+    ...synthetic,
+    payload: SyntheticPayload.make(Object.keys(metadata).length > 0 ? { ...payload, metadata } : payload),
+  } as Item as T
+})
+
 export type Interface = Effect.Success<ReturnType<typeof make>>
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionInbox") {}
@@ -203,11 +235,12 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
   }) {
     const existing = yield* reconcile({ ...request, type: request.item.type, delivery: request.item.delivery })
     if (existing !== undefined) return existing
+    const item = yield* withLaunchOrigin(db, request.id, request.item)
     const admitted = yield* bus
       .publish(SessionEvent.InboxEnqueued, {
         inboxID: request.id,
         sessionID: request.sessionID,
-        item: request.item,
+        item,
       })
       .pipe(
         Effect.map((event) =>
@@ -215,7 +248,7 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
             id: request.id,
             sessionID: request.sessionID,
             time: { created: DateTime.makeUnsafe(event.created) },
-            ...request.item,
+            ...item,
           }),
         ),
         Effect.catchDefect((defect) =>

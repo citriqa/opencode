@@ -279,6 +279,8 @@ describe("SubagentTool", () => {
                 childID: outputSessionID(result.metadata),
                 agent: "reviewer",
                 state: "completed",
+                // The parent's round that called the tool: not a client's prompt, so an agent's.
+                origin: "agent",
               },
             }),
           ])

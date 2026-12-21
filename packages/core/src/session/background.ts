@@ -3,7 +3,7 @@ export * as SessionBackground from "./background.js"
 import type { Kind, Status } from "@opencode/schema/job"
 import { Effect } from "effect"
 import type { Job } from "../job.js"
-import type { OutstandingItem } from "../job/recovery.js"
+import { type OutstandingItem, outstandingItem } from "../job/recovery.js"
 import type { SessionSchema } from "./schema.js"
 
 export type Lookup = {
@@ -42,26 +42,7 @@ export const outstanding = Effect.fnUntraced(function* (
   const owned = yield* Effect.filter(yield* jobs.runningBackground, (recovery) =>
     descends(store, parents, recovery.kind === "subagent" ? recovery.parentSessionID : recovery.sessionID, sessionID),
   )
-  const items: OutstandingItem[] = owned.map((recovery) => {
-    if (recovery.kind === "codemode") return recovery
-    if (recovery.kind === "shell")
-      return {
-        kind: "shell" as const,
-        sessionID: recovery.sessionID,
-        shellID: recovery.shellID,
-        command: recovery.command,
-      }
-    if (recovery.kind === "image")
-      return { kind: "image" as const, sessionID: recovery.sessionID, path: recovery.path, model: recovery.model }
-    if (recovery.kind === "video") return { kind: "video" as const, sessionID: recovery.sessionID, path: recovery.path }
-    return {
-      kind: "subagent" as const,
-      sessionID: recovery.parentSessionID,
-      childSessionID: recovery.childSessionID,
-      agent: recovery.agent,
-      description: recovery.description,
-    }
-  })
+  const items: OutstandingItem[] = owned.map(outstandingItem)
   if (!active || active.size === 0) return items
   const children = new Set(items.flatMap((item) => (item.kind === "subagent" ? [item.childSessionID] : [])))
   for (const activeID of active) {

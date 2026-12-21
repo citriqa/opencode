@@ -7,6 +7,7 @@ import type { Job } from "../../job.js"
 import { SessionBackground } from "../background.js"
 import { SessionInbox } from "../inbox.js"
 import { SessionMessage } from "../message.js"
+import { SessionPromptOrigin } from "../prompt-origin.js"
 import type { SessionSchema } from "../schema.js"
 import type { SessionStore } from "../store.js"
 import { SubagentCompletion } from "../subagent-completion.js"
@@ -22,7 +23,7 @@ export type Period = {
 }
 
 export type Deps = {
-  readonly store: Pick<SessionStore.Interface, "get" | "lastAssistantAfter" | "release">
+  readonly store: Pick<SessionStore.Interface, "get" | "lastAssistantAfter" | "periodOrigin" | "release">
   readonly jobs: Job.Interface
   readonly inbox: Inbox
   readonly wake: (sessionID: SessionSchema.ID) => Effect.Effect<void>
@@ -53,6 +54,9 @@ export const make = (deps: Deps) => {
   const clear = (sessionID: SessionSchema.ID) => {
     periods.delete(sessionID)
   }
+
+  /** Where the Session's running busy period started, once its started event committed. */
+  const startedSeq = (sessionID: SessionSchema.ID) => periods.get(sessionID)?.startedSeq
 
   const resolveBody = Effect.fnUntraced(function* (
     sessionID: SessionSchema.ID,
@@ -156,11 +160,16 @@ export const make = (deps: Deps) => {
     const jobState = yield* deps.jobs.prepareSubagentReport(sessionID, period?.boundGeneration)
     const initial = yield* deps.store.get(sessionID)
     // An automation run's child or a Code Mode agent() child finishes quietly; only a follow-up the parent sent through a Job reports back.
+    // So does a period of a child a person is talking to, when only a client's input started it: their prompts, and
+    // notices of background work their rounds launched. A notice of work a parent's round launched still reports,
+    // as that report told the parent to expect it. A prompt the person sends while a parent's Job runs joins the
+    // Job's period, which reports as the parent asked, with the period's last reply.
     if (
+      jobState.mode === "none" &&
       (!initial?.parentID ||
         Automation.isRunSession(sessionID) ||
-        CodeModeAgents.sessionMarker(sessionID, initial.metadata) !== undefined) &&
-      jobState.mode === "none"
+        CodeModeAgents.sessionMarker(sessionID, initial.metadata) !== undefined ||
+        (yield* deps.store.periodOrigin(sessionID, period?.startedSeq)) === SessionPromptOrigin.CLIENT)
     ) {
       return {
         commit: () => deps.store.release(sessionID, period?.startedSeq),
@@ -228,5 +237,5 @@ export const make = (deps: Deps) => {
     return { commit, deliver }
   })
 
-  return { started, clear, prepare }
+  return { started, clear, startedSeq, prepare }
 }

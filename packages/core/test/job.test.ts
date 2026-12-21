@@ -632,7 +632,8 @@ describe("Job", () => {
       expect(yield* jobs.prepareSubagentReport(job.id)).toEqual({
         mode: "background",
         notificationID: job.notificationID,
-        recovery,
+        // Start records the origin of the parent's round; a parent without client input is an agent's.
+        recovery: { ...recovery, origin: "agent" },
         startedAt: job.started_at,
       })
       expect(yield* jobs.currentGeneration(job.id)).toMatchObject({ running: false })
@@ -883,7 +884,7 @@ describe("Job", () => {
       const notificationID = job.notificationID
       if (!notificationID) return yield* Effect.die("background marker missing")
 
-      expect(yield* jobs.runningBackground).toEqual([recovery])
+      expect(yield* jobs.runningBackground).toEqual([{ ...recovery, origin: "agent" }])
       expect(yield* jobs.prepareSubagentReport(recovery.childSessionID)).toMatchObject({ mode: "background" })
       expect(yield* jobs.runningBackground).toEqual([])
 

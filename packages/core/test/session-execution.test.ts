@@ -1386,6 +1386,8 @@ describe("SessionRestart background recovery", () => {
         jobID: "call-completed-shell",
         shellID: "sh_completed",
         state: "completed",
+        // The round that launched the shell: the Session has no client input, so an agent's.
+        origin: "agent",
       })
       expect(yield* restarted.pendingBackground).toEqual([])
     }),
