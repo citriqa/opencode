@@ -44,6 +44,48 @@ test("Down moves through a multi-line prompt before opening the subagent picker 
   await setup.waitForFrame((frame) => setup.renderer.currentFocusedEditor !== prompt && frame.includes("Subagents"))
 })
 
+test("A subagent's session opens on the picker and toggles to a prompt written to the subagent", async () => {
+  const parent = session("ses_parent")
+  const child = { ...session("ses_subagent_prompt"), parentID: parent.id }
+  const requested = new Set<string>()
+  await using setup = await createAppFixture({
+    width: 100,
+    height: 30,
+    args: { sessionID: child.id },
+    config: {
+      animations: false,
+      tabs: { mode: "off" },
+      keybinds: { "prompt.history.next": "none", "prompt.history.previous": "none" },
+    },
+    fetch: (url) => {
+      requested.add(url.pathname)
+      if (url.pathname === "/api/session") return json({ data: [parent, child], cursor: {} })
+      for (const item of [parent, child]) {
+        if (url.pathname === `/api/session/${item.id}`) return json({ data: item })
+        if (url.pathname === `/api/session/${item.id}/message`) return json({ data: [], cursor: {} })
+        if (url.pathname === `/api/session/${item.id}/inbox`) return json({ data: [] })
+      }
+    },
+  })
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("Subagents") && frame.includes("message"))
+  expect(setup.renderer.currentFocusedEditor).toBeNull()
+
+  setup.mockInput.pressTab()
+  await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof TextareaRenderable)
+  expect(await setup.waitForFrame((frame) => !frame.includes("Subagents"))).not.toContain("Subagents")
+
+  // Down on the prompt's last line brings the picker back.
+  setup.mockInput.pressArrow("down")
+  await setup.waitForFrame((frame) => frame.includes("Subagents"))
+  expect(setup.renderer.currentFocusedEditor).toBeNull()
+
+  // Esc in the picker still leaves for the parent.
+  expect(requested.has(`/api/session/${parent.id}/message`)).toBe(false)
+  setup.mockInput.pressEscape()
+  await setup.waitFor(() => requested.has(`/api/session/${parent.id}/message`))
+})
+
 test("Home and End navigate a subagent transcript", async () => {
   const session = {
     id: "ses_subagent_navigation",

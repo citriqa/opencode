@@ -139,6 +139,24 @@ test("a session switched to a hidden agent reports it as current without listing
   expect(setup.local.agent.current()?.id).toBe("build")
 })
 
+test("a subagent's session keeps its subagent-mode agent and model as current", async () => {
+  await using setup = await renderLocal({
+    args: { agent: "plan" },
+    models: [model("first"), model("second")],
+    agents: [agent("build"), agent("plan"), { ...agent("explore"), mode: "subagent" }],
+    sessions: [
+      { ...session("ses_child", { providerID: "provider", id: "second" }, "explore"), parentID: "ses_parent" },
+    ],
+  })
+  await setup.data.session.sync("ses_child")
+  setup.route.navigate({ type: "session", sessionID: "ses_child" })
+  expect(setup.local.agent.current()?.id).toBe("explore")
+  expect(setup.local.model.current()?.modelID).toBe("second")
+  // A primary agent the user picks there is still theirs to switch to.
+  setup.local.agent.set("build")
+  expect(setup.local.agent.current()?.id).toBe("build")
+})
+
 test("a late inactive-agent acknowledgment preserves its choice after the active agent commits", async () => {
   await using setup = await renderLocal({
     models: [model("first"), model("second"), model("third")],

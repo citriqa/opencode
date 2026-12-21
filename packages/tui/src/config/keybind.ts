@@ -248,6 +248,7 @@ export const Definitions = {
   "prompt.history.previous": keybind("up", "Previous history item"),
   "prompt.history.next": keybind("down", "Next history item"),
 
+  "composer.message": keybind("tab", "Message the subagent"),
   "composer.subagent.up": keybind("up", "Previous subagent"),
   "composer.subagent.down": keybind("down", "Next subagent"),
   "composer.subagent.select": keybind("return", "Navigate to subagent"),

@@ -15,6 +15,8 @@ export type ComposerProps = {
   open: boolean
   defaultTab?: string
   onClose?: () => void
+  /** Given in a subagent's session: hands the bottom of the screen to the prompt, to write to the subagent. */
+  onMessage?: () => void
   terminals?: boolean
   visibleTerminalID?: string
 }
@@ -40,6 +42,7 @@ export function Composer(props: ComposerProps) {
   }
 
   const keymap = Keymap.use()
+  const shortcuts = Keymap.useShortcuts()
   createEffect(() => {
     if (!props.open) return
     const popMode = keymap.mode.push("composer")
@@ -62,6 +65,9 @@ export function Composer(props: ComposerProps) {
       { bind: "right", title: "Next tab", group: "Composer", run: () => switchTab(1) },
       { bind: "escape", title: "Close composer", group: "Composer", run: close },
       { bind: "ctrl+c", title: "Close composer", group: "Composer", run: close },
+      ...(props.onMessage
+        ? [{ id: "composer.message", title: "Message the subagent", group: "Composer", run: props.onMessage }]
+        : []),
     ],
   }))
 
@@ -126,6 +132,16 @@ export function Composer(props: ComposerProps) {
                   </text>
                 )}
               </For>
+              <Show when={props.onMessage && shortcuts.get("composer.message")}>
+                {(shortcut) => (
+                  <text>
+                    <span style={{ fg: theme.text.base }}>
+                      <b>message</b>{" "}
+                    </span>
+                    <span style={{ fg: theme.text.muted }}>{shortcut()}</span>
+                  </text>
+                )}
+              </Show>
               <Show when={tabList().length > 1}>
                 <text>
                   <span style={{ fg: theme.text.base }}>
