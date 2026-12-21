@@ -205,6 +205,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition { name: "input.select.all", default: "\"super+a\"", description: "Select all in input" },
     Definition { name: "prompt.history.previous", default: "\"up\"", description: "Previous history item" },
     Definition { name: "prompt.history.next", default: "\"down\"", description: "Next history item" },
+    Definition { name: "composer.message", default: "\"tab\"", description: "Message the subagent" },
     Definition { name: "composer.subagent.up", default: "\"up\"", description: "Previous subagent" },
     Definition { name: "composer.subagent.down", default: "\"down\"", description: "Next subagent" },
     Definition { name: "composer.subagent.select", default: "\"return\"", description: "Navigate to subagent" },

@@ -197,6 +197,7 @@ pub const KEYBIND_NAMES: &[&str] = &[
     "input.select.all",
     "prompt.history.previous",
     "prompt.history.next",
+    "composer.message",
     "composer.subagent.up",
     "composer.subagent.down",
     "composer.subagent.select",

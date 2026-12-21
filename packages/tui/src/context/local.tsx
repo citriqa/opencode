@@ -101,12 +101,17 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         },
         current() {
           const draft = route.data.type === "session" ? agentStore.draftBySession[route.data.sessionID] : undefined
+          const session = route.data.type === "session" ? data.session.get(route.data.sessionID) : undefined
+          // A subagent's session runs a subagent-mode agent, which the primary list below lacks. Its fallback, a
+          // primary agent, would be switched onto the subagent by the next prompt written to it. The CLI's --agent
+          // is for the session it opens, not for its subagents, so only an agent picked here replaces the own one.
+          if (session?.parentID && !draft?.agent && session.agent) {
+            const own = data.location.agent.list(location.ref)?.find((agent) => agent.id === session.agent)
+            if (own) return own
+          }
           const selected =
             route.data.type === "session"
-              ? (draft?.agent ??
-                (draft ? undefined : args.agent) ??
-                data.session.get(route.data.sessionID)?.agent ??
-                agentStore.current)
+              ? (draft?.agent ?? (draft ? undefined : args.agent) ?? session?.agent ?? agentStore.current)
               : agentStore.current
           // A command can switch the session to a hidden agent, which stays out of the list but is still in use.
           return primaryAgents().find((agent) => agent.id === selected) ?? agents().at(0)

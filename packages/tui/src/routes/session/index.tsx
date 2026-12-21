@@ -277,9 +277,14 @@ export function Session(props: {
   const [composer, setComposer] = createStore({
     open: false,
     tab: undefined as string | undefined,
+    // A subagent's session shows the composer in place of the prompt until the user asks to write to the subagent
+    // (composer.message); this holds that choice until the route moves to another session.
+    messaging: false,
   })
   const composerVisible = createMemo(
-    () => promptedPermissions().length === 0 && (composer.open || (!!session()?.parentID && forms().length === 0)),
+    () =>
+      promptedPermissions().length === 0 &&
+      (composer.open || (!!session()?.parentID && !composer.messaging && forms().length === 0)),
   )
   props.onTerminalPicker?.(() => setComposer({ open: true, tab: "terminals" }))
   onCleanup(() => props.onTerminalPicker?.(undefined))
@@ -1661,7 +1666,9 @@ export function Session(props: {
       group: "Session",
       run: (tab?: string) => {
         if (tab === "shell" || tab === "subagents" || tab === "scripts") setComposer({ open: true, tab })
-        else if (composer.open || session()?.parentID) setComposer("open", false)
+        // In a subagent's session the toggle swaps the composer and the prompt written to the subagent.
+        else if (session()?.parentID) setComposer({ open: false, messaging: composerVisible() })
+        else if (composer.open) setComposer("open", false)
         else setComposer({ open: true, tab: openingTab() })
         dialog.clear()
       },
@@ -1740,7 +1747,7 @@ export function Session(props: {
     on(
       () => route.sessionID,
       () => {
-        setComposer("open", false)
+        setComposer({ open: false, messaging: false })
         clearMessageNavigation()
       },
     ),
@@ -1900,13 +1907,15 @@ export function Session(props: {
                 open={composerVisible()}
                 defaultTab={composer.tab ?? (session()?.parentID ? "subagents" : undefined)}
                 onClose={() => {
+                  // Closing the composer over a subagent's prompt returns to the prompt, not to the parent.
                   const parent = session()?.parentID
-                  if (parent) {
+                  if (parent && !composer.messaging) {
                     navigate({ type: "session", sessionID: parent })
                     return
                   }
                   setComposer("open", false)
                 }}
+                onMessage={session()?.parentID ? () => setComposer({ open: false, messaging: true }) : undefined}
                 terminals={props.terminals}
                 visibleTerminalID={props.visibleTerminalID}
               />
