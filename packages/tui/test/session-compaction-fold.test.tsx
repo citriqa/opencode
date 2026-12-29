@@ -119,7 +119,7 @@ test("a summary that folds around its reader leaves them on its line", async () 
   await command(app, "Toggle compaction summary")
   await line()
 
-  // A running one never folds.
+  // Low folds the running one too.
   app.mockInput.pressKey("END")
-  await waitForHighlightedFrame(app, (frame) => frame.includes("live step 39"))
+  await app.waitForFrame((frame) => frame.includes("+ ⋯ Compaction") && !frame.includes("live step"))
 })

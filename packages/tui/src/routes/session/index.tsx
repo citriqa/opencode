@@ -2627,9 +2627,9 @@ function SessionSkillMessage(props: { message: Extract<SessionMessageInfo, { typ
   )
 }
 
-/** Only a finished summary folds: a running one streams, and a failure shows its error. */
+/** A summary folds from its first text on, streaming or done; a failure shows its error. */
 const canFold = (message: Extract<SessionMessageInfo, { type: "compaction" }>) =>
-  message.status === "completed" && message.summary.trim() !== ""
+  message.status !== "failed" && message.summary.trim() !== ""
 
 function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type: "compaction" }> }) {
   const ctx = use()
@@ -2670,10 +2670,10 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
       >
         <box border={["top"]} borderColor={color()} flexGrow={1} />
         <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1}>
+          <Show when={foldable()}>
+            <text fg={labelColor()}>{expanded() ? "−" : "+"}</text>
+          </Show>
           <Switch>
-            <Match when={foldable()}>
-              <text fg={labelColor()}>{expanded() ? "−" : "+"}</text>
-            </Match>
             <Match when={status() === "running"}>
               <Show when={ctx.config.animations ?? true} fallback={<text fg={color()}>⋯</text>}>
                 <spinner frames={SPINNER_FRAMES} interval={80} color={color()} />

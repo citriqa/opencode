@@ -44,7 +44,7 @@ export const experiments: Experiment[] = [
   {
     id: "compaction_fold",
     title: "Fold compactions",
-    description: "Show a finished compaction as one line that opens its summary",
+    description: "Show a compaction as one line that opens its summary",
   },
   {
     id: "terminal-results",
