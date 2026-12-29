@@ -26,6 +26,7 @@ import {
   recordClosedSessionTab,
   recordSessionTabHistory,
   reopenSessionTab,
+  sortSessionTabsByActivity,
   type ClosedSessionTab,
   type SessionTab,
   type SessionTabHistory,
@@ -146,6 +147,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       keep: () => (enabled() ? state().tabs.map((tab) => tab.sessionID) : []),
       limit: 3,
     })
+    // The vertical rail lists the latest activity at the top, so its order is derived rather than the stored one.
+    // An activity is a run starting or ending; viewing or renaming a session does not move its tab.
+    const sorted = () => config.tabs.layout === "vertical"
+    const activity = (sessionID: string) => {
+      const time = data.session.get(sessionID)?.time
+      return time ? Math.max(time.created, time.busy ?? 0, time.idle ?? 0) : 0
+    }
+    const ordered = createMemo(() => (sorted() ? sortSessionTabsByActivity(state().tabs, activity) : state().tabs))
     const newTab = createMemo((open = false) => {
       if (route.data.type === "home") return true
       if (!open) return false
@@ -157,7 +166,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     const currentTab = createMemo<{ sessionID: string; index: number } | undefined>((previous) => {
       const sessionID = current()
       if (!sessionID) return
-      const index = state().tabs.findIndex((tab) => tab.sessionID === sessionID)
+      const index = ordered().findIndex((tab) => tab.sessionID === sessionID)
       if (index !== -1) return { sessionID, index }
       if (previous?.sessionID === sessionID) return previous
     })
@@ -380,9 +389,10 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         setExpandedGroups(id, undefined)
       })
       const known = currentTab()
-      const closed = closeSessionTab(state().tabs, target, known?.sessionID === target ? known.index : undefined)
+      const listed = ordered()
+      const closed = closeSessionTab(listed, target, known?.sessionID === target ? known.index : undefined)
       const selected = navigate && current() === target
-      if (closed.tabs === state().tabs && !selected) return
+      if (closed.tabs === listed && !selected) return
       const previous = selected
         ? moveSessionTabHistory(recordSessionTabHistory(history, target), closed.tabs, target, -1)
         : { history, sessionID: undefined }
@@ -403,7 +413,10 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     return {
       enabled,
       tabs() {
-        return state().tabs
+        return ordered()
+      },
+      sorted() {
+        return sorted()
       },
       recentlyClosed() {
         return closedTabs()
@@ -474,7 +487,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         if (!target) {
           const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
           history = previous.history
-          const session = previous.sessionID ?? state().tabs.at(-1)?.sessionID
+          const session = previous.sessionID ?? ordered().at(sorted() ? 0 : -1)?.sessionID
           if (route.data.type === "home" && session) route.navigate({ type: "session", sessionID: session })
           return
         }
@@ -505,19 +518,19 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       },
       cycle(direction: 1 | -1) {
         if (!enabled()) return
-        const tab = cycleSessionTab(state().tabs, current(), direction)
+        const tab = cycleSessionTab(ordered(), current(), direction)
         if (tab) route.navigate({ type: "session", sessionID: tab.sessionID })
       },
       cycleUnread(direction: 1 | -1) {
         if (!enabled()) return
-        const tab = cycleSessionTab(state().tabs, current(), direction, (tab) =>
+        const tab = cycleSessionTab(ordered(), current(), direction, (tab) =>
           Boolean(status(tab.sessionID).unread || status(tab.sessionID).attention),
         )
         if (tab) route.navigate({ type: "session", sessionID: tab.sessionID })
       },
       selectIndex(index: number) {
         if (!enabled()) return
-        const tab = state().tabs[index]
+        const tab = ordered()[index]
         if (tab) route.navigate({ type: "session", sessionID: tab.sessionID })
       },
     }

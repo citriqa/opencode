@@ -115,6 +115,8 @@ export type SessionTabsController = Pick<ContextController, "tabs" | "current" |
   add?: () => void
   recentlyClosed?: ContextController["recentlyClosed"]
   reopen?: ContextController["reopen"]
+  // True when the order of `tabs` is derived, so dragging cannot reorder them.
+  sorted?: () => boolean
   detail?: (sessionID: string) => string | undefined
   rename?: (sessionID: string) => void
   search?: () => void
@@ -563,12 +565,11 @@ function VerticalSessionTabs(props: {
   const width = () => props.width ?? SESSION_SIDEBAR_WIDTH
   const compact = createMemo(() => width() < SESSION_TABS_COMPACT_BREAKPOINT)
   const tooltipWidth = () => Math.min(54, dimensions().width - width())
-  const stride = () => (compact() ? 2 : 3)
+  // The full rail lists one title per row; the compact rail keeps a row between its icons for the selection edges.
+  const stride = () => (compact() ? 2 : 1)
   const unreadColor = () => theme.hue.accent[200]
   const activeNumber = () => theme.hue.interactive[200]
   const idleNumber = () => tint(theme.text.formfield.base, background(), 0.55)
-  const separatorUpperPulseColor = createMemo(() => tint(background(), theme.text.base, 0.04))
-  const separatorLowerPulseColor = createMemo(() => tint(background(), theme.text.base, 0.05))
   const [addHovered, setAddHovered] = createSignal(false)
   const marquee = createTabMarquee(animations)
   const hovered = marquee.hovered
@@ -608,9 +609,13 @@ function VerticalSessionTabs(props: {
   const highlighted = (sessionID: string | undefined) =>
     sessionID !== undefined && (activeID() === sessionID || hovered() === sessionID || dragging() === sessionID)
   const addHighlighted = () => newTab() || addHovered()
+  // The "New session" slot sits above the tabs, so it shifts every tab's row down by one stride.
+  const addSlot = () => Boolean(tabs.add || newTab())
+  const tabsTop = () => (addSlot() ? stride() : 0)
   const belowHighlighted = createMemo(() => {
-    const tab = items()[Math.floor(scrollTop() / stride())]
-    return tab ? highlighted(tab.sessionID) : addHighlighted()
+    const position = Math.floor(scrollTop() / stride()) - Number(addSlot())
+    if (position < 0) return addHighlighted()
+    return highlighted(items()[position]?.sessionID)
   })
   createEffect(() => {
     const active = marquee.active()
@@ -652,13 +657,19 @@ function VerticalSessionTabs(props: {
     if (index === -1 || index === Math.min(pending.index, tabs.tabs().length - 1)) setPreview(undefined)
   })
 
+  // A memo, so that reorders which leave the active row unchanged do not pull a scrolled list back to it.
+  const activeRow = createMemo(() => (newTab() ? 0 : items().findIndex((tab) => tab.sessionID === activeID())))
+
   createEffect(() => {
     if (!scroll) return
     dimensions()
-    const index = newTab() ? items().length : items().findIndex((tab) => tab.sessionID === activeID())
+    // Read as well: a newly activated tab is revealed even if its row equals the previous one.
+    activeID()
+    const index = activeRow()
     if (index === -1) return
-    const top = index * stride()
-    const height = compact() ? 3 : newTab() ? 1 : 2
+    // The first tab is revealed together with the new-session slot above it.
+    const top = index === 0 ? 0 : tabsTop() + index * stride()
+    const height = (index === 0 && !newTab() ? tabsTop() : 0) + (compact() ? 3 : 1)
     // Scroll after layout: newly opened tabs do not contribute to the scroll range yet.
     const reveal = () => {
       if (!scroll) return
@@ -687,12 +698,17 @@ function VerticalSessionTabs(props: {
     const source = dragging()
     if (!source) return
     didDrag = true
+    if (tabs.sorted?.()) return
     const target = Math.max(
       0,
       Math.min(
         tabs.tabs().length - 1,
         Math.floor(
-          (event.y - (scroll?.viewport.screenY ?? rail.screenY + 1) - (compact() ? 1 : 0) + (scroll?.scrollTop ?? 0)) /
+          (event.y -
+            (scroll?.viewport.screenY ?? rail.screenY + 1) -
+            (compact() ? 1 : 0) -
+            tabsTop() +
+            (scroll?.scrollTop ?? 0)) /
             stride(),
         ),
       ),
@@ -736,7 +752,101 @@ function VerticalSessionTabs(props: {
         backgroundColor={background()}
         scrollbarOptions={{ visible: false }}
       >
-        <box flexShrink={0} flexDirection="column" gap={1} paddingY={compact() ? 1 : 0}>
+        <box flexShrink={0} flexDirection="column" gap={compact() ? 1 : 0} paddingY={compact() ? 1 : 0}>
+          {/* One slot with two states: a muted affordance that promotes in place into the
+              active new-session tab, instead of spawning a separate pseudo tab above itself. */}
+          <Show when={tabs.add || newTab()}>
+            <box
+              height={1}
+              width="100%"
+              position="relative"
+              flexDirection="row"
+              paddingLeft={compact() ? 0 : 1}
+              justifyContent={compact() ? "center" : "flex-start"}
+              alignItems="center"
+              backgroundColor={
+                newTab() && !compact()
+                  ? actionSelected()
+                  : addHovered() || (compact() && newTab())
+                    ? actionHovered()
+                    : background()
+              }
+              onMouseOver={() => setAddHovered(true)}
+              onMouseOut={() => setAddHovered(false)}
+              onMouseDown={(event: MouseEvent) => {
+                didDrag = false
+                setDragging(undefined)
+                addPressed = event.button !== RIGHT_MOUSE_BUTTON
+                if (addPressed) return
+                if (!rail) return
+                setContextMenu({ x: event.x, y: event.y })
+                event.preventDefault()
+                event.stopPropagation()
+              }}
+              onMouseUp={(event: MouseEvent) => {
+                if (event.button === RIGHT_MOUSE_BUTTON) return
+                if (suppressClick) return
+                if (!addPressed) return
+                addPressed = false
+                if (!newTab()) tabs.add?.()
+              }}
+              onMouseDragEnd={() => (addPressed = false)}
+            >
+              <Show when={compact() && addHighlighted()}>
+                <SessionTabHalfRow
+                  top={-1}
+                  edge="top"
+                  width={width()}
+                  color={highlightColor()}
+                  background={background()}
+                />
+                <SessionTabHalfRow
+                  top={1}
+                  edge="bottom"
+                  width={width()}
+                  color={highlightColor()}
+                  background={highlighted(items()[0]?.sessionID) ? highlightColor() : background()}
+                />
+              </Show>
+              <text
+                width={compact() ? 1 : 2}
+                fg={newTab() || addHovered() ? theme.text.base : idleNumber()}
+                selectable={false}
+                attributes={newTab() ? TextAttributes.BOLD : undefined}
+              >
+                +
+              </text>
+              <Show when={!compact()}>
+                <text
+                  fg={newTab() || addHovered() ? theme.text.base : theme.text.muted}
+                  wrapMode="none"
+                  selectable={false}
+                  attributes={newTab() ? TextAttributes.BOLD : undefined}
+                >
+                  {NEW_SESSION_TAB_TITLE}
+                </text>
+              </Show>
+              <Show when={newTab() && !compact()}>
+                <text
+                  position="absolute"
+                  right={1}
+                  zIndex={2}
+                  width={1}
+                  fg={theme.text.muted}
+                  selectable={false}
+                  onMouseUp={(event) => {
+                    if (event.button === RIGHT_MOUSE_BUTTON) return
+                    if (suppressClick) return
+                    if (!addHovered()) return
+                    event.stopPropagation()
+                    tabs.close()
+                  }}
+                >
+                  {addHovered() ? "×" : ""}
+                </text>
+              </Show>
+            </box>
+          </Show>
           <For each={items()}>
             {(tab, index) => {
               const selected = () => activeID() === tab.sessionID
@@ -765,12 +875,6 @@ function VerticalSessionTabs(props: {
                   .join(""),
               )
               const titleFades = createMemo(() => marqueeOverflows(title(), titleWidth()) && titleWidth() > FADE_WIDTH)
-              const tabDetail = createMemo(() => detail(tab.sessionID))
-              const visibleDetail = createMemo(() => Locale.takeWidth(tabDetail(), titleWidth()))
-              const visibleDetailParts = createMemo(() => Locale.graphemes(visibleDetail()))
-              const detailFades = createMemo(
-                () => marqueeOverflows(tabDetail(), titleWidth()) && titleWidth() > FADE_WIDTH,
-              )
               const tabBackground = createMemo(() => {
                 if (selected() && !compact()) return actionSelected()
                 if ((compact() && selected()) || hovered() === tab.sessionID || dragging() === tab.sessionID)
@@ -808,14 +912,6 @@ function VerticalSessionTabs(props: {
               const flashColor = createMemo(() => tint(pulseBackground(), theme.text.base, 0.7))
               const glowLevel = createGlowLevel(() => selected() && Boolean(status().attention), animations)
               const glowColor = createMemo(() => tint(pulseBackground(), glowHue(), 0.45 * glowLevel()))
-              const detailPulseColor = createMemo(() => tint(pulseBackground(), theme.text.base, 0.13))
-              const detailFlashColor = createMemo(() => tint(pulseBackground(), theme.text.base, 0.42))
-              const detailGlowColor = createMemo(() => tint(pulseBackground(), glowHue(), 0.25 * glowLevel()))
-              const detailColor = createMemo(() => tint(theme.text.muted, pulseBackground(), 0.35))
-              const detailTextColor = (index: number) =>
-                detailFades()
-                  ? fadeTitleColor(detailColor(), pulseBackground(), index, visibleDetailParts().length, 0)
-                  : detailColor()
               const glows = () => status().glows
               // Text tints ride an eased level so they diffuse away with the background glow instead of snapping.
               const titleGlow = createAnimatable(
@@ -832,30 +928,6 @@ function VerticalSessionTabs(props: {
                   level: status().attention || status().unread === "error" || complete() ? 1 : 0,
                 }),
               )
-              const previous = createMemo(() => items()[index() - 1])
-              const previousStatus = createMemo(() => {
-                const tab = previous()
-                return tab
-                  ? itemStatus(tab)
-                  : { ...EMPTY_SESSION_TAB_STATUS, complete: false, runs: false, glows: false }
-              })
-              const previousGlows = () => previousStatus().glows
-              const previousRuns = () => previousStatus().runs
-              const previousGlowLevel = createGlowLevel(
-                () => previous()?.sessionID === activeID() && Boolean(previousStatus().attention),
-                animations,
-              )
-              let lastPreviousGlowHue: RGBA | undefined
-              const previousGlowHue = () => {
-                const feedback = tabFeedbackColor(previousStatus(), theme)
-                if (feedback) return (lastPreviousGlowHue = feedback)
-                if (previousStatus().unread !== undefined) return (lastPreviousGlowHue = unreadColor())
-                return lastPreviousGlowHue ?? unreadColor()
-              }
-              const separatorUpperColor = createMemo(() =>
-                tint(background(), previousGlowHue(), 0.1 * previousGlowLevel()),
-              )
-              const separatorLowerColor = createMemo(() => tint(background(), glowHue(), 0.12 * glowLevel()))
               const titleColor = (index: number, separator: boolean) => {
                 const level = titleGlow.value().level
                 const color =
@@ -875,7 +947,7 @@ function VerticalSessionTabs(props: {
               }
               return (
                 <box
-                  height={compact() ? 1 : 2}
+                  height={1}
                   width="100%"
                   position="relative"
                   flexDirection="column"
@@ -920,22 +992,18 @@ function VerticalSessionTabs(props: {
                         edge="top"
                         width={width()}
                         color={pulseBackground()}
-                        background={highlighted(items()[index() - 1]?.sessionID) ? highlightColor() : background()}
+                        background={
+                          (index() === 0 ? addHighlighted() : highlighted(items()[index() - 1]?.sessionID))
+                            ? highlightColor()
+                            : background()
+                        }
                       />
                       <SessionTabHalfRow
                         top={1}
                         edge="bottom"
                         width={width()}
                         color={pulseBackground()}
-                        background={
-                          (
-                            index() === items().length - 1
-                              ? addHighlighted()
-                              : highlighted(items()[index() + 1]?.sessionID)
-                          )
-                            ? highlightColor()
-                            : background()
-                        }
+                        background={highlighted(items()[index() + 1]?.sessionID) ? highlightColor() : background()}
                       />
                     </Show>
                     <box height={1} flexDirection="row" justifyContent="center">
@@ -965,57 +1033,6 @@ function VerticalSessionTabs(props: {
                     </box>
                   </Show>
                   <Show when={!compact()}>
-                    <TabPulse
-                      top={-1}
-                      edge="above"
-                      enabled={animations()}
-                      active={runs()}
-                      outerActive={previousRuns()}
-                      promptPulse={status().promptPulse}
-                      outerPromptPulse={previousStatus().promptPulse}
-                      complete={complete() && !status().attention}
-                      outerComplete={previousStatus().complete && !previousStatus().attention}
-                      glow={glows()}
-                      outerGlow={previousGlows()}
-                      color={separatorLowerPulseColor()}
-                      outerColor={separatorUpperPulseColor()}
-                      flashColor={tint(background(), theme.text.base, 0.22)}
-                      outerFlashColor={tint(background(), theme.text.base, 0.18)}
-                      flashTail={8}
-                      glowColor={separatorLowerColor()}
-                      outerGlowColor={separatorUpperColor()}
-                      glowTail={8}
-                      outerGlowTail={5}
-                      completionColor={separatorLowerColor()}
-                      outerCompletionColor={separatorUpperColor()}
-                      backgroundColor={background()}
-                    />
-                    <Show when={index() === items().length - 1}>
-                      <TabPulse
-                        top={2}
-                        edge="below"
-                        enabled={animations()}
-                        active={runs()}
-                        outerActive={false}
-                        promptPulse={status().promptPulse}
-                        outerPromptPulse={0}
-                        complete={complete() && !status().attention}
-                        outerComplete={false}
-                        glow={glows()}
-                        outerGlow={false}
-                        color={tint(background(), theme.text.base, 0.04)}
-                        outerColor={tint(background(), theme.text.base, 0.006)}
-                        flashColor={tint(background(), theme.text.base, 0.18)}
-                        flashTail={8}
-                        glowColor={tint(background(), glowHue(), 0.1 * glowLevel())}
-                        outerGlowColor={background()}
-                        glowTail={8}
-                        outerGlowTail={5}
-                        completionColor={tint(background(), glowHue(), 0.1 * glowLevel())}
-                        outerCompletionColor={background()}
-                        backgroundColor={background()}
-                      />
-                    </Show>
                     <box height={1} width="100%" flexDirection="row" position="relative">
                       <TabPulse
                         enabled={animations()}
@@ -1100,130 +1117,11 @@ function VerticalSessionTabs(props: {
                         </text>
                       </box>
                     </box>
-                    <box height={1} width="100%" position="relative" flexDirection="row">
-                      <TabPulse
-                        enabled={animations()}
-                        active={runs()}
-                        promptPulse={status().promptPulse}
-                        complete={complete() && !status().attention}
-                        glow={glows()}
-                        color={detailPulseColor()}
-                        glowColor={detailGlowColor()}
-                        glowTail={10}
-                        flashColor={detailFlashColor()}
-                        flashTail={8}
-                        completionColor={detailGlowColor()}
-                        backgroundColor={pulseBackground()}
-                      />
-                      <box zIndex={1} width="100%" flexDirection="row" paddingLeft={prefixWidth()} paddingRight={2}>
-                        <text fg={detailColor()} wrapMode="none" selectable={false}>
-                          <Show when={detailFades()} fallback={visibleDetail()}>
-                            <For each={visibleDetailParts()}>
-                              {(character, index) => <span style={{ fg: detailTextColor(index()) }}>{character}</span>}
-                            </For>
-                          </Show>
-                        </text>
-                      </box>
-                    </box>
                   </Show>
                 </box>
               )
             }}
           </For>
-          {/* One slot with two states: a muted affordance that promotes in place into the
-              active new-session tab, instead of spawning a separate pseudo tab above itself. */}
-          <Show when={tabs.add || newTab()}>
-            <box
-              height={1}
-              width="100%"
-              position="relative"
-              flexDirection="row"
-              paddingLeft={compact() ? 0 : 1}
-              justifyContent={compact() ? "center" : "flex-start"}
-              alignItems="center"
-              backgroundColor={
-                newTab() && !compact()
-                  ? actionSelected()
-                  : addHovered() || (compact() && newTab())
-                    ? actionHovered()
-                    : background()
-              }
-              onMouseOver={() => setAddHovered(true)}
-              onMouseOut={() => setAddHovered(false)}
-              onMouseDown={(event: MouseEvent) => {
-                didDrag = false
-                setDragging(undefined)
-                addPressed = event.button !== RIGHT_MOUSE_BUTTON
-                if (addPressed) return
-                if (!rail) return
-                setContextMenu({ x: event.x, y: event.y })
-                event.preventDefault()
-                event.stopPropagation()
-              }}
-              onMouseUp={(event: MouseEvent) => {
-                if (event.button === RIGHT_MOUSE_BUTTON) return
-                if (suppressClick) return
-                if (!addPressed) return
-                addPressed = false
-                if (!newTab()) tabs.add?.()
-              }}
-              onMouseDragEnd={() => (addPressed = false)}
-            >
-              <Show when={compact() && addHighlighted()}>
-                <SessionTabHalfRow
-                  top={-1}
-                  edge="top"
-                  width={width()}
-                  color={highlightColor()}
-                  background={highlighted(items().at(-1)?.sessionID) ? highlightColor() : background()}
-                />
-                <SessionTabHalfRow
-                  top={1}
-                  edge="bottom"
-                  width={width()}
-                  color={highlightColor()}
-                  background={background()}
-                />
-              </Show>
-              <text
-                width={compact() ? 1 : 2}
-                fg={newTab() || addHovered() ? theme.text.base : idleNumber()}
-                selectable={false}
-                attributes={newTab() ? TextAttributes.BOLD : undefined}
-              >
-                +
-              </text>
-              <Show when={!compact()}>
-                <text
-                  fg={newTab() || addHovered() ? theme.text.base : theme.text.muted}
-                  wrapMode="none"
-                  selectable={false}
-                  attributes={newTab() ? TextAttributes.BOLD : undefined}
-                >
-                  {NEW_SESSION_TAB_TITLE}
-                </text>
-              </Show>
-              <Show when={newTab() && !compact()}>
-                <text
-                  position="absolute"
-                  right={1}
-                  zIndex={2}
-                  width={1}
-                  fg={theme.text.muted}
-                  selectable={false}
-                  onMouseUp={(event) => {
-                    if (event.button === RIGHT_MOUSE_BUTTON) return
-                    if (suppressClick) return
-                    if (!addHovered()) return
-                    event.stopPropagation()
-                    tabs.close()
-                  }}
-                >
-                  {addHovered() ? "×" : ""}
-                </text>
-              </Show>
-            </box>
-          </Show>
         </box>
       </scrollbox>
       <Show when={compact() && !dragging() && !contextMenu() && hovered()}>
@@ -1506,6 +1404,7 @@ function HorizontalSessionTabs(props: {
     const source = dragging()
     if (!source || source === NEW_SESSION_TAB.sessionID) return
     didDrag = true
+    if (tabs.sorted?.()) return
     const slot = slotAt(event.x)
     const target = slot === undefined ? undefined : Math.min(slot, tabs.tabs().length - 1)
     const sourceIndex = items().findIndex((item) => item.sessionID === source)

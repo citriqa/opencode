@@ -92,6 +92,11 @@ export function reopenSessionTab(stack: readonly ClosedSessionTab[], tabs: reado
   return { stack: remaining, tabs: undefined, sessionID: undefined }
 }
 
+// Latest activity first. Tabs with equal activity keep their stored order.
+export function sortSessionTabsByActivity(tabs: readonly SessionTab[], activity: (sessionID: string) => number) {
+  return tabs.toSorted((a, b) => activity(b.sessionID) - activity(a.sessionID))
+}
+
 export function moveSessionTab(tabs: SessionTab[], sessionID: string, index: number): SessionTab[] {
   const from = tabs.findIndex((tab) => tab.sessionID === sessionID)
   const to = Math.max(0, Math.min(tabs.length - 1, index))

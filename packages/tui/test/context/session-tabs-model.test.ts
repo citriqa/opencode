@@ -9,6 +9,7 @@ import {
   recordClosedSessionTab,
   recordSessionTabHistory,
   reopenSessionTab,
+  sortSessionTabsByActivity,
   seedSessionTabMotion,
   sessionTabComplete,
   sessionTabDetail,
@@ -338,4 +339,15 @@ describe("session tabs", () => {
     expect(crossed.tabs.some((tab) => tab.sessionID === "7")).toBe(true)
     expect(crossed.widths.reduce((total, width) => total + width, 0)).toBe(crossed.total)
   })
+})
+
+test("sorts tabs by latest activity, keeping the stored order between equals", () => {
+  const activity: Record<string, number> = { a: 1, b: 3, c: 1, d: 2 }
+  const tabs = ["a", "b", "c", "d"].map((sessionID) => ({ sessionID }))
+  expect(sortSessionTabsByActivity(tabs, (sessionID) => activity[sessionID]!).map((tab) => tab.sessionID)).toEqual([
+    "b",
+    "d",
+    "a",
+    "c",
+  ])
 })

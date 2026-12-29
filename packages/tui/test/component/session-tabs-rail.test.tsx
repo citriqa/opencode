@@ -70,41 +70,25 @@ test("compact rail renders and controls session tabs", async () => {
         .split("\n")
         .slice(0, 11)
         .map((line) => line.slice(0, 5)),
-    ).toEqual([
-      "▄▄▄▄▄",
-      "  ⌕  ",
-      "▄▄▄▄▄",
-      "  F  ",
-      "▀▀▀▀▀",
-      "  S  ",
-      "     ",
-      "  T  ",
-      "     ",
-      "  +  ",
-      "     ",
-    ])
+    ).toEqual(["▄▄▄▄▄", "  ⌕  ", "     ", "  +  ", "▄▄▄▄▄", "  F  ", "▀▀▀▀▀", "  S  ", "     ", "  T  ", "     "])
     expect(app.captureCharFrame().split("\n")[0].indexOf("transcript")).toBe(5)
     expect(app.captureCharFrame()).not.toContain("First session")
     expect(
-      app.captureSpans().lines[3].spans.find((span) => span.text.trim() === "F")!.attributes & TextAttributes.BOLD,
+      app.captureSpans().lines[5].spans.find((span) => span.text.trim() === "F")!.attributes & TextAttributes.BOLD,
     ).toBe(TextAttributes.BOLD)
 
     setStatus({ ...EMPTY_SESSION_TAB_STATUS, busy: true })
-    await app.waitForFrame((frame) => frame.split("\n")[5].slice(0, 5).trim() === SPINNER_FRAMES[0])
+    await app.waitForFrame((frame) => frame.split("\n")[7].slice(0, 5).trim() === SPINNER_FRAMES[0])
     setStatus({ ...EMPTY_SESSION_TAB_STATUS, busy: true, attention: "question" })
-    await app.waitForFrame((frame) => frame.split("\n")[5].slice(0, 5).trim() === "?")
+    await app.waitForFrame((frame) => frame.split("\n")[7].slice(0, 5).trim() === "?")
 
     setIndicators("numbers")
-    await app.waitForFrame((frame) => frame.split("\n")[5].slice(0, 5).trim() === "2")
-    expect([3, 5, 7].map((row) => app.captureCharFrame().split("\n")[row].slice(0, 5).trim())).toEqual([
-      "1",
-      "2",
-      "3",
-    ])
+    await app.waitForFrame((frame) => frame.split("\n")[7].slice(0, 5).trim() === "2")
+    expect([5, 7, 9].map((row) => app.captureCharFrame().split("\n")[row].slice(0, 5).trim())).toEqual(["1", "2", "3"])
     setIndicators("status")
     setStatus(EMPTY_SESSION_TAB_STATUS)
 
-    await app.mockMouse.moveTo(2, 5)
+    await app.mockMouse.moveTo(2, 7)
     await app.waitForFrame((frame) => frame.includes("Second session") && frame.includes("project-alpha"))
     expect(active()).toBe("first")
     await app.mockMouse.moveTo(10, 0)
@@ -112,9 +96,66 @@ test("compact rail renders and controls session tabs", async () => {
 
     await app.mockMouse.click(2, 1)
     expect(searches()).toBe(1)
-    await app.mockMouse.drag(2, 3, 2, 7)
+    await app.mockMouse.drag(2, 5, 2, 9)
     expect(items().map((tab) => tab.sessionID)).toEqual(["second", "third", "first"])
   } finally {
     app.renderer.destroy()
   }
 })
+
+for (const orientation of ["vertical", "horizontal"] as const) {
+  test(`dragging sorted ${orientation} tabs neither reorders nor closes them`, async () => {
+    const closed: string[] = []
+    const moved: string[] = []
+    const controller = {
+      tabs: () => [
+        { sessionID: "first", title: "First" },
+        { sessionID: "second", title: "Second" },
+      ],
+      current: () => "first",
+      sorted: () => true,
+      select() {},
+      close: (sessionID?: string) => closed.push(sessionID!),
+      move: (sessionID: string) => moved.push(sessionID),
+      status: () => EMPTY_SESSION_TAB_STATUS,
+    } satisfies SessionTabsController
+    const app = await testRender(
+      () => (
+        <TestTuiContexts>
+          <ConfigProvider config={createTuiResolvedConfig({ tabs: { mode: "on" } })}>
+            <Keymap.Provider>
+              <ThemeProvider mode="dark" source={emptyThemeSource}>
+                <box width="100%" height="100%">
+                  <SessionTabs controller={controller} orientation={orientation} animations={false} width={30} />
+                </box>
+              </ThemeProvider>
+            </Keymap.Provider>
+          </ConfigProvider>
+        </TestTuiContexts>
+      ),
+      { width: orientation === "vertical" ? 30 : 60, height: 10, targetFps: 60 },
+    )
+    const find = (text: string) => {
+      const rows = app.captureCharFrame().split("\n")
+      const row = rows.findIndex((line) => line.includes(text))
+      return { row, column: rows[row]!.indexOf(text) }
+    }
+
+    try {
+      app.renderer.start()
+      await app.waitForFrame((frame) => frame.includes("Second"))
+      const first = find("First")
+      const second = find("Second")
+      await app.mockMouse.moveTo(second.column, second.row)
+      await app.waitForFrame((frame) => frame.includes("✕"))
+      const cross = find("✕")
+      await app.mockMouse.drag(first.column, first.row, cross.column, cross.row)
+      await app.renderOnce()
+      expect(closed).toEqual([])
+      expect(moved).toEqual([])
+      expect(find("First")).toEqual(first)
+    } finally {
+      app.renderer.destroy()
+    }
+  })
+}

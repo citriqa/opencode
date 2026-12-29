@@ -34,8 +34,9 @@ async function renderSessionTabs(
     sessionGate?: Promise<void>
     sessionDirectories?: Record<string, string>
     sessionParents?: Record<string, string>
-    sessionTimes?: Record<string, { idle?: number; viewed?: number }>
+    sessionTimes?: Record<string, { idle?: number; busy?: number; viewed?: number }>
     sessionOutcomes?: Record<string, "succeeded" | "failed" | "interrupted">
+    layout?: "horizontal" | "vertical"
     newLocation?: "launch" | "inherit"
     launchDirectory?: string
     tabsEnabled?: boolean
@@ -135,7 +136,11 @@ async function renderSessionTabs(
   let storage!: ReturnType<typeof useStorage>
   let config!: ReturnType<typeof useConfig>
   let configuration = {
-    tabs: { mode: options?.tabsEnabled === false ? ("off" as const) : ("on" as const), scope: options?.scope },
+    tabs: {
+      mode: options?.tabsEnabled === false ? ("off" as const) : ("on" as const),
+      layout: options?.layout,
+      scope: options?.scope,
+    },
     experimental: options?.experimental,
     session: { new_location: options?.newLocation ?? "launch" },
   }
@@ -203,7 +208,7 @@ async function renderSessionTabs(
     locations,
     vcsLocations,
     state,
-    setSessionTime(sessionID: string, time: { idle?: number; viewed?: number }) {
+    setSessionTime(sessionID: string, time: { idle?: number; busy?: number; viewed?: number }) {
       sessionTimes[sessionID] = time
     },
     emit: (event: OpenCodeEvent) => events.emit({ ...event, location: { directory } }),
@@ -1009,6 +1014,39 @@ test("add inherits the current session location when configured", async () => {
     await wait(() => setup.tabs.current() === "first" && setup.data.session.get("first") !== undefined)
     setup.tabs.add()
     expect(setup.route.data).toEqual({ type: "home", location: { directory: worktree } })
+  } finally {
+    await setup.destroy()
+  }
+})
+
+test("vertical tabs list the latest activity first and follow it", async () => {
+  const setup = await renderSessionTabs("first", {
+    layout: "vertical",
+    persisted: ["first", "second", "third"],
+    sessionTimes: { first: { idle: 1 }, second: { idle: 3 }, third: { idle: 2 } },
+  })
+  const listed = () => setup.tabs.tabs().map((tab) => tab.sessionID)
+  try {
+    await wait(() => listed().join() === "second,third,first")
+
+    // With no other session in the history, closing moves to the neighbour in the listed order.
+    setup.tabs.close()
+    await wait(() => setup.tabs.current() === "third")
+
+    setup.tabs.selectIndex(0)
+    await wait(() => setup.tabs.current() === "second")
+
+    setup.setSessionTime("third", { idle: 2, busy: 4 })
+    setup.emit({
+      id: "evt_started_third",
+      created: 4,
+      type: "session.execution.started",
+      durable: { aggregateID: "third", seq: 1, version: 1 },
+      data: { sessionID: "third" },
+    })
+    await wait(() => listed().join() === "third,second")
+    setup.tabs.selectIndex(0)
+    await wait(() => setup.tabs.current() === "third")
   } finally {
     await setup.destroy()
   }

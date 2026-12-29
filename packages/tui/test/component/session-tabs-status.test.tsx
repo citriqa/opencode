@@ -144,7 +144,7 @@ for (const orientation of ["horizontal", "vertical"] as const) {
         await app.waitForFrame((frame) => frame.includes(`${state.label.padStart(2)} First`))
         const rows = app.captureCharFrame().split("\n")
         expect(rows.find((line) => line.includes("First"))!.indexOf("First")).toBe(titleColumn)
-        expect(rows[orientation === "vertical" ? 2 : 1]?.trim()).toBe(orientation === "vertical" ? "project" : "")
+        expect(rows[orientation === "vertical" ? 3 : 1]?.trim()).toBe(orientation === "vertical" ? "Second" : "")
       }
 
       for (const attention of ["question", "permission"] as const) {
@@ -161,7 +161,7 @@ for (const orientation of ["horizontal", "vertical"] as const) {
           const colors = app
             .captureSpans()
             .lines[
-              orientation === "vertical" ? 1 : 0
+              orientation === "vertical" ? 2 : 0
             ]!.spans.flatMap((span) => Array.from({ length: span.width }, () => span.bg))
           return (
             Math.abs(colors[1]!.r - colors[18]!.r) +
@@ -191,7 +191,7 @@ for (const orientation of ["horizontal", "vertical"] as const) {
         expect(color?.toInts()).toEqual(
           (unread === "error" ? theme.text.feedback.error.base : theme.hue.accent[200]).toInts(),
         )
-        await app.mockMouse.click(1, orientation === "vertical" ? 1 : 0)
+        await app.mockMouse.click(1, orientation === "vertical" ? 2 : 0)
         await app.renderOnce()
         expect(active()).toBe("first")
         expect(status().unread).toBeUndefined()
@@ -314,30 +314,23 @@ test.each([SESSION_SIDEBAR_WIDTH, 18])(
           })),
         )
 
-      const idleAbove = cellRow(3)
-      const idleTitle = cellRow(4)
-      const idleDetail = cellRow(5)
-      const idleBelow = cellRow(6)
+      const idleAbove = cellRow(2)
+      const idleTitle = cellRow(3)
+      const idleBelow = cellRow(4)
 
       setBusy(true)
       await app.renderOnce()
       clock.setTime(1850)
       await app.renderOnce()
 
-      const runningAbove = cellRow(3)
-      const runningTitle = cellRow(4)
-      const runningDetail = cellRow(5)
-      const runningBelow = cellRow(6)
+      const runningTitle = cellRow(3)
       const rightEdge = railWidth - 1
 
-      expect(runningAbove.slice(0, railWidth).map((cell) => cell.char)).toEqual(Array(railWidth).fill("▄"))
-      expect(runningBelow.slice(0, railWidth).map((cell) => cell.char)).toEqual(Array(railWidth).fill("▀"))
-      expect(runningAbove[rightEdge]!.fg).not.toBe(idleAbove[rightEdge]!.bg)
-      expect(runningBelow[rightEdge]!.fg).not.toBe(idleBelow[rightEdge]!.bg)
       expect(runningTitle[rightEdge]!.bg).not.toBe(idleTitle[rightEdge]!.bg)
-      expect(runningDetail[rightEdge]!.bg).not.toBe(idleDetail[rightEdge]!.bg)
       expect(runningTitle[railWidth]!.bg).toBe(idleTitle[railWidth]!.bg)
-      expect(runningBelow[railWidth]!.char).toBe(" ")
+      // The pulse stays on the tab's own row: the neighbours are one row away.
+      expect(cellRow(2)).toEqual(idleAbove)
+      expect(cellRow(4)).toEqual(idleBelow)
     } finally {
       app.renderer.destroy()
     }
