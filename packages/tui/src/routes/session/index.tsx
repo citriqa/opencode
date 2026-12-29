@@ -2650,6 +2650,11 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
   const matches = () => (expanded() ? 0 : ctx.find.matches?.(props.message.id))
   const color = () => (status() === "failed" && !cancelled() ? theme.text.feedback.error.base : theme.text.muted)
   const labelColor = () => (foldable() && hover() ? theme.text.base : color())
+  let header: BoxRenderable | undefined
+  const toggle = () => {
+    if (!foldable() || renderer.getSelection()?.getSelectedText()) return
+    ctx.setGroupExpanded(props.message.id, !expanded(), header)
+  }
   // Usage of the compaction request itself; the resulting context size only shows on the next assistant step.
   const usage = () => {
     if (props.message.status === "running" || !props.message.tokens) return
@@ -2662,14 +2667,12 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
   return (
     <box>
       <box
+        ref={header}
         flexDirection="row"
         alignItems="center"
         onMouseOver={() => setHover(true)}
         onMouseOut={() => setHover(false)}
-        onMouseUp={(event) => {
-          if (!foldable() || renderer.getSelection()?.getSelectedText()) return
-          ctx.setGroupExpanded(props.message.id, !expanded(), event.currentTarget)
-        }}
+        onMouseUp={toggle}
       >
         <box border={["top"]} borderColor={color()} flexGrow={1} />
         <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1}>
@@ -2715,6 +2718,7 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
           content={content()}
           streaming={status() === "running"}
           visible={expanded()}
+          onClose={foldable() ? toggle : undefined}
         />
       </Show>
     </box>
@@ -2722,7 +2726,14 @@ function CompactionMessage(props: { message: Extract<SessionMessageInfo, { type:
 }
 
 // Links, math and Find paint the markdown they mount with, so they mount again when a summary opens.
-function CompactionBody(props: { messageID: string; content: string; streaming: boolean; visible: boolean }) {
+function CompactionBody(props: {
+  messageID: string
+  content: string
+  streaming: boolean
+  visible: boolean
+  onClose?: () => void
+}) {
+  const [hover, setHover] = createSignal(false)
   const ctx = use()
   const theme = useTheme()
   const { currentSyntax: syntax } = useThemes()
@@ -2731,7 +2742,22 @@ function CompactionBody(props: { messageID: string; content: string; streaming: 
   const math = useInlineMath()
   const find = useFindHighlight(() => ({ messageID: props.messageID, partID: "message", text: props.content }))
   return (
-    <box visible={props.visible} paddingTop={1} paddingLeft={3}>
+    <box
+      visible={props.visible}
+      paddingTop={1}
+      // The border is the first of the text's three columns; it shows under the pointer, as a block's does, to tell
+      // that a click closes the summary.
+      paddingLeft={2}
+      border={["left"]}
+      customBorderChars={SplitBorder.customBorderChars}
+      borderColor={hover() && props.onClose ? theme.text.muted : theme.background.base}
+      onMouseOver={() => setHover(true)}
+      onMouseOut={() => setHover(false)}
+      // A click anywhere in the text closes it, so a long summary need not be scrolled back to its header. Unlike a
+      // command or edit block, the text has no expansion of its own to protect; a session link opens its session
+      // without reaching here.
+      onMouseUp={() => props.onClose?.()}
+    >
       <markdown
         ref={(renderable) => {
           links(renderable)

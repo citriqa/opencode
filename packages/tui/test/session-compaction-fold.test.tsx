@@ -93,6 +93,21 @@ test("a summary opens and closes in place, and the last one opens from its start
   await waitForHighlightedFrame(app, (frame) => rowOf(frame, "− Compaction") === top && frame.includes("last step 0"))
 })
 
+test("a click in an opened summary closes it, and selecting its text does not", async () => {
+  await using app = await open([compaction("only")], "medium")
+  await app.waitForFrame((frame) => frame.includes("+ Compaction"))
+  await command(app, "Toggle compaction summary")
+  const frame = await waitForHighlightedFrame(app, (frame) => frame.includes("only step 5"))
+  const row = rowOf(frame, "only step 5")
+  const column = frame.split("\n")[row]!.indexOf("only step 5")
+  await app.mockMouse.drag(column, row, column + 6, row)
+  await app.waitForVisualIdle({ quietFrames: 3 })
+  if (!app.captureCharFrame().includes("only step 5")) throw new Error("Selecting text closed the summary")
+  app.renderer.clearSelection()
+  await app.mockMouse.click(column + 2, row)
+  await app.waitForFrame((frame) => frame.includes("+ Compaction") && !frame.includes("only step"))
+})
+
 test("a summary that folds around its reader leaves them on its line", async () => {
   await using app = await open([compaction("long"), ...prompts("b", 12), compaction("live", "running")], "high")
   const line = () => app.waitForFrame((frame) => rowOf(frame, "+ Compaction") === top)
