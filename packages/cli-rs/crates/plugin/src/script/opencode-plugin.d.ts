@@ -1031,6 +1031,10 @@ declare module "opencode:plugin" {
 
   export type AbsolutePath = string
 
+  export type AgentCache = {
+    ttl?: ProviderCacheTTL
+  }
+
   export type AgentColor = string
 
   export type AgentID = string
@@ -1050,6 +1054,7 @@ declare module "opencode:plugin" {
     hidden: boolean
     color?: AgentColor
     steps?: number
+    cache?: AgentCache
     permissions: PermissionRuleset
   }
 
@@ -1341,6 +1346,7 @@ declare module "opencode:plugin" {
     hidden?: boolean
     color?: string
     steps?: number
+    cache?: AgentCache
     disabled?: boolean
     permissions?: PermissionRuleset
   }
@@ -3092,6 +3098,8 @@ declare module "opencode:plugin" {
     text?: string
     mention?: PromptMention
   }
+
+  export type ProviderCacheTTL = string
 
   export type ProviderCompatibility = {
     reasoningField?: ModelReasoningField

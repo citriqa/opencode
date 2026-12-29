@@ -226,6 +226,10 @@ impl ProviderCacheWarming {
 pub struct ProviderCache {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ttl: Option<ProviderCacheTTL>,
+    #[serde(rename = "mainTtl", default, skip_serializing_if = "Option::is_none")]
+    pub main_ttl: Option<ProviderCacheTTL>,
+    #[serde(rename = "subagentTtl", default, skip_serializing_if = "Option::is_none")]
+    pub subagent_ttl: Option<ProviderCacheTTL>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warming: Option<ProviderCacheWarming>,
 }
@@ -327,6 +331,12 @@ AgentInfoMode {
 
 string_type!(AgentColor, "`Agent.Color`");
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct AgentCache {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl: Option<ProviderCacheTTL>,
+}
+
 literal_enum! {
 /// `Permission.Effect`
 PermissionEffect {
@@ -365,6 +375,8 @@ pub struct AgentInfo {
     pub color: Option<AgentColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<AgentCache>,
     pub permissions: PermissionRuleset,
 }
 
@@ -14023,6 +14035,8 @@ pub struct ConfigEntryDocumentInfoAgentsValue {
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<AgentCache>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
